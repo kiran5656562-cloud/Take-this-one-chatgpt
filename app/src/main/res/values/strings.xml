@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">Shadow Chess Assistant</string>
+    <string name="notification_channel_name">Floating Chess Board</string>
+    <string name="notification_channel_description">Keeps the floating Stockfish chessboard active over other apps.</string>
+    <string name="notification_title">Shadow Chess Assistant Active</string>
+    <string name="notification_text">Tap to open settings or use controls on the floating board.</string>
+    <string name="notification_action_open">Open App</string>
+    <string name="notification_action_stop">Stop</string>
+    <string name="cd_app_logo">Shadow Chess Assistant logo</string>
+    <string name="cd_hero_banner">Chessboard atmospheric dark banner</string>
+    <string name="cd_flip_board">Flip board perspective</string>
+    <string name="cd_undo_move">Undo last move</string>
+    <string name="cd_reset_board">Reset game to starting position</string>
+    <string name="cd_minimize_overlay">Minimize floating board</string>
+    <string name="cd_restore_overlay">Restore floating board</string>
+    <string name="cd_close_overlay">Close floating board</string>
+    <string name="cd_resize_overlay">Drag to resize floating board</string>
+    <string name="cd_drag_overlay">Drag to move floating board</string>
+    <string name="cd_play_best_move">Play Stockfish suggested move</string>
+</resources>

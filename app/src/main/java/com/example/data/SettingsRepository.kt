@@ -1,0 +1,123 @@
+package com.example.data
+
+import android.content.Context
+import androidx.compose.ui.graphics.Color
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "shadow_chess_settings")
+
+enum class BoardThemeId(
+    val title: String,
+    val subtitle: String,
+    val lightSquare: Color,
+    val darkSquare: Color,
+    val selectedSquare: Color,
+    val lastMoveSquare: Color,
+    val bestMoveArrow: Color,
+    val accentColor: Color
+) {
+    CLASSIC_EMERALD(
+        title = "Emerald & Cream",
+        subtitle = "Tournament green & warm ivory",
+        lightSquare = Color(0xFFEEEED2),
+        darkSquare = Color(0xFF6B8E4E),
+        selectedSquare = Color(0xFFE6C85C),
+        lastMoveSquare = Color(0x88BACB44),
+        bestMoveArrow = Color(0xFF2EE59D),
+        accentColor = Color(0xFF3FD68C)
+    ),
+    MIDNIGHT_SLATE(
+        title = "Midnight Slate",
+        subtitle = "Cool slate & alabaster",
+        lightSquare = Color(0xFFDCE2E8),
+        darkSquare = Color(0xFF4F6275),
+        selectedSquare = Color(0xFF64B5F6),
+        lastMoveSquare = Color(0x885C9EAD),
+        bestMoveArrow = Color(0xFF38BDF8),
+        accentColor = Color(0xFF38BDF8)
+    ),
+    ROYAL_WALNUT(
+        title = "Royal Walnut",
+        subtitle = "Burled walnut & parchment",
+        lightSquare = Color(0xFFF0D9B5),
+        darkSquare = Color(0xFF946B45),
+        selectedSquare = Color(0xFFFFD166),
+        lastMoveSquare = Color(0x88D4A359),
+        bestMoveArrow = Color(0xFF2EC4B6),
+        accentColor = Color(0xFFE0A96D)
+    ),
+    OBSIDIAN_GOLD(
+        title = "Obsidian Gold",
+        subtitle = "Stealth charcoal & champagne",
+        lightSquare = Color(0xFFD5CFC0),
+        darkSquare = Color(0xFF3C414A),
+        selectedSquare = Color(0xFFE5B84B),
+        lastMoveSquare = Color(0x88C89B3C),
+        bestMoveArrow = Color(0xFFF4C44E),
+        accentColor = Color(0xFFE5B84B)
+    )
+}
+
+data class AssistantSettings(
+    val searchDepth: Int = 12,
+    val boardTheme: BoardThemeId = BoardThemeId.CLASSIC_EMERALD,
+    val showCoordinates: Boolean = true,
+    val showBestMoveArrow: Boolean = true
+)
+
+interface AssistantSettingsStore {
+    val settingsFlow: Flow<AssistantSettings>
+    suspend fun setSearchDepth(depth: Int)
+    suspend fun setBoardTheme(theme: BoardThemeId)
+    suspend fun setShowCoordinates(show: Boolean)
+    suspend fun setShowBestMoveArrow(show: Boolean)
+}
+
+class SettingsRepository(private val context: Context) : AssistantSettingsStore {
+
+    override val settingsFlow: Flow<AssistantSettings> = context.dataStore.data.map { prefs ->
+        val depth = (prefs[KEY_DEPTH] ?: 12).coerceIn(4, 20)
+        val themeName = prefs[KEY_THEME] ?: BoardThemeId.CLASSIC_EMERALD.name
+        val theme = BoardThemeId.entries.firstOrNull { it.name == themeName }
+            ?: BoardThemeId.CLASSIC_EMERALD
+        val coords = prefs[KEY_COORDS] ?: true
+        val arrow = prefs[KEY_ARROW] ?: true
+        AssistantSettings(
+            searchDepth = depth,
+            boardTheme = theme,
+            showCoordinates = coords,
+            showBestMoveArrow = arrow
+        )
+    }
+
+    override suspend fun setSearchDepth(depth: Int) {
+        context.dataStore.edit { it[KEY_DEPTH] = depth.coerceIn(4, 20) }
+    }
+
+    override suspend fun setBoardTheme(theme: BoardThemeId) {
+        context.dataStore.edit { it[KEY_THEME] = theme.name }
+    }
+
+    override suspend fun setShowCoordinates(show: Boolean) {
+        context.dataStore.edit { it[KEY_COORDS] = show }
+    }
+
+    override suspend fun setShowBestMoveArrow(show: Boolean) {
+        context.dataStore.edit { it[KEY_ARROW] = show }
+    }
+
+    companion object {
+        private val KEY_DEPTH = intPreferencesKey("search_depth")
+        private val KEY_THEME = stringPreferencesKey("board_theme")
+        private val KEY_COORDS = booleanPreferencesKey("show_coordinates")
+        private val KEY_ARROW = booleanPreferencesKey("show_best_move_arrow")
+    }
+}

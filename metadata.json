@@ -1,0 +1,6 @@
+{
+  "name": "Shadow Chess Assistant",
+  "description": "Floating Android chess assistant powered by a local Stockfish 19 WASM engine with interactive overlay board, move validation, evaluation, and principal variation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

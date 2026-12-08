@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Stockfish 19 Local Bridge</title>
+</head>
+<body>
+<script>
+  (function () {
+    let worker = null;
+    let disposed = false;
+
+    function notifyAndroid(method, arg) {
+      try {
+        if (window.AndroidStockfish && typeof window.AndroidStockfish[method] === "function") {
+          window.AndroidStockfish[method](arg === undefined ? "" : String(arg));
+        }
+      } catch (err) {
+        // Ignore bridge error during teardown
+      }
+    }
+
+    function initWorker() {
+      if (disposed) return;
+      try {
+        if (typeof WebAssembly !== "object" || typeof Worker !== "function") {
+          notifyAndroid("onEngineError", "WebAssembly or Web Workers are not supported on this device's WebView.");
+          return;
+        }
+        worker = new Worker("https://appassets.androidplatform.net/assets/stockfish/stockfish-19-lite-single.js");
+        worker.onmessage = function (ev) {
+          if (disposed) return;
+          if (typeof ev.data === "string") {
+            notifyAndroid("onUciLine", ev.data);
+          }
+        };
+        worker.onerror = function (err) {
+          if (disposed) return;
+          const msg = (err && err.message) ? err.message : "Stockfish worker crashed during execution.";
+          notifyAndroid("onEngineError", msg);
+        };
+        worker.onmessageerror = function () {
+          if (disposed) return;
+          notifyAndroid("onEngineError", "Stockfish worker failed to deserialize message.");
+        };
+        notifyAndroid("onWorkerCreated", "ok");
+      } catch (e) {
+        notifyAndroid("onEngineError", e && e.message ? e.message : String(e));
+      }
+    }
+
+    window.sendUciCommand = function (cmd) {
+      if (disposed) return;
+      if (!worker) {
+        notifyAndroid("onEngineError", "Stockfish worker is not initialized.");
+        return;
+      }
+      try {
+        worker.postMessage(String(cmd));
+      } catch (e) {
+        notifyAndroid("onEngineError", "Failed sending UCI command: " + (e && e.message ? e.message : String(e)));
+      }
+    };
+
+    window.shutdownEngine = function () {
+      disposed = true;
+      if (worker) {
+        try {
+          worker.postMessage("quit");
+          worker.terminate();
+        } catch (e) {
+          // Ignore
+        }
+        worker = null;
+      }
+    };
+
+    initWorker();
+  })();
+</script>
+</body>
+</html>
