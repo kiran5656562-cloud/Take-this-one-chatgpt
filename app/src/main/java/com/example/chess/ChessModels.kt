@@ -84,7 +84,8 @@ data class MoveRecord(
     val fenBefore: String,
     val fenAfter: String,
     val capturedPiece: ChessPiece?,
-    val movedColor: PieceColor
+    val movedColor: PieceColor,
+    val isAssistantSuggested: Boolean = false
 )
 
 enum class GameStatus {

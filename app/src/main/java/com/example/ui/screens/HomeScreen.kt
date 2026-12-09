@@ -30,7 +30,6 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
@@ -47,6 +46,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +64,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ShadowChessUiState
+import com.example.chess.PieceColor
 import com.example.data.BoardThemeId
 import com.example.engine.EngineStatus
 import com.example.ui.theme.CharcoalCard
@@ -76,6 +81,7 @@ fun HomeScreen(
     onMinimizeOrRestoreOverlay: () -> Unit,
     onRequestOverlayPermission: () -> Unit,
     onOpenPracticeBoard: () -> Unit,
+    onSelectMyColor: (PieceColor) -> Unit,
     onDepthChanged: (Int) -> Unit,
     onThemeSelected: (BoardThemeId) -> Unit,
     onShowCoordinatesChanged: (Boolean) -> Unit,
@@ -108,6 +114,14 @@ fun HomeScreen(
                     onStartOrStopOverlay = onStartOrStopOverlay,
                     onMinimizeOrRestoreOverlay = onMinimizeOrRestoreOverlay,
                     onOpenPracticeBoard = onOpenPracticeBoard
+                )
+            }
+
+            item {
+                ColorSelectionCard(
+                    myColor = uiState.game.myColor,
+                    accentColor = uiState.settings.boardTheme.accentColor,
+                    onSelectMyColor = onSelectMyColor
                 )
             }
 
@@ -148,6 +162,107 @@ fun HomeScreen(
             item {
                 Spacer(modifier = Modifier.height(8.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun ColorSelectionCard(
+    myColor: PieceColor,
+    accentColor: Color,
+    onSelectMyColor: (PieceColor) -> Unit
+) {
+    val oppLabel = if (myColor == PieceColor.WHITE) "Black" else "White"
+    val myLabel = if (myColor == PieceColor.WHITE) "White" else "Black"
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = CharcoalCard,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
+            .testTag("color_selection_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Select Your Color",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "My color: $myLabel (bottom) • Opponent: $oppLabel (top)",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = accentColor,
+                    modifier = Modifier.testTag("color_summary_text")
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                listOf(
+                    Triple(PieceColor.WHITE, "Play as White", "Opponent is Black"),
+                    Triple(PieceColor.BLACK, "Play as Black", "Opponent is White")
+                ).forEach { (color, title, sub) ->
+                    val selected = myColor == color
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (selected) accentColor.copy(alpha = 0.16f) else CharcoalElevated,
+                        modifier = Modifier
+                            .weight(1f)
+                            .border(
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) accentColor else MaterialTheme.colorScheme.outline,
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                            .clickable { onSelectMyColor(color) }
+                            .testTag("select_color_${color.name.lowercase()}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (color == PieceColor.WHITE) Color(0xFFFAF6EC) else Color(0xFF1A1F26)
+                                    )
+                                    .border(
+                                        1.5.dp,
+                                        if (color == PieceColor.WHITE) Color(0xFF1A1F26) else Color(0xFFD6DCE5),
+                                        CircleShape
+                                    )
+                            )
+                            Column {
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = sub,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Text(
+                text = "Enter only opponent moves on the overlay. Stockfish computes your best reply automatically; changing color resets the board.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
@@ -226,7 +341,7 @@ private fun HeroBannerCard(
                             color = accent
                         )
                         Text(
-                            text = "Float over any chess app, enter opponent moves, and inspect best lines instantly.",
+                            text = "Float over any chess app, enter opponent moves, and see your best reply instantly.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -319,7 +434,7 @@ private fun EngineStatusCard(
     onAnalyzeNow: () -> Unit
 ) {
     val status = uiState.engineStatus
-    val analysis = uiState.engineAnalysis
+    val analysis = uiState.engineAnalysis?.takeIf { it.fen == uiState.game.fen }
     val accent = uiState.settings.boardTheme.accentColor
 
     Surface(
@@ -552,6 +667,11 @@ private fun SearchDepthCard(
     accentColor: Color,
     onDepthChanged: (Int) -> Unit
 ) {
+    var sliderDepth by remember { mutableIntStateOf(searchDepth) }
+    LaunchedEffect(searchDepth) {
+        sliderDepth = searchDepth
+    }
+
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = CharcoalCard,
@@ -592,7 +712,7 @@ private fun SearchDepthCard(
                     color = CharcoalElevated
                 ) {
                     Text(
-                        text = "d$searchDepth",
+                        text = "d$sliderDepth",
                         fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         color = accentColor,
@@ -604,8 +724,13 @@ private fun SearchDepthCard(
             }
 
             Slider(
-                value = searchDepth.toFloat(),
-                onValueChange = { onDepthChanged(it.roundToInt()) },
+                value = sliderDepth.toFloat(),
+                onValueChange = { sliderDepth = it.roundToInt() },
+                onValueChangeFinished = {
+                    if (sliderDepth != searchDepth) {
+                        onDepthChanged(sliderDepth)
+                    }
+                },
                 valueRange = 4f..20f,
                 steps = 15,
                 colors = SliderDefaults.colors(
@@ -620,7 +745,7 @@ private fun SearchDepthCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 listOf("Fast (8)" to 8, "Balanced (12)" to 12, "Deep (16)" to 16, "Max (20)" to 20).forEach { (label, depth) ->
-                    val selected = searchDepth == depth
+                    val selected = sliderDepth == depth
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = if (selected) accentColor.copy(alpha = 0.2f) else CharcoalElevated,
@@ -631,7 +756,10 @@ private fun SearchDepthCard(
                                 color = if (selected) accentColor else Color.Transparent,
                                 shape = RoundedCornerShape(10.dp)
                             )
-                            .clickable { onDepthChanged(depth) }
+                            .clickable {
+                                sliderDepth = depth
+                                onDepthChanged(depth)
+                            }
                             .testTag("depth_preset_$depth")
                     ) {
                         Box(

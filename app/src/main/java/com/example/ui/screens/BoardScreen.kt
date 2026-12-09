@@ -26,8 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.ShadowChessUiState
-import com.example.chess.ChessRules
-import com.example.chess.GameStatus
+import com.example.chess.PieceColor
 import com.example.chess.PieceType
 import com.example.chess.Square
 import com.example.ui.components.BoardControlsRow
@@ -40,25 +39,18 @@ import com.example.ui.theme.CharcoalDeep
 @Composable
 fun BoardScreen(
     uiState: ShadowChessUiState,
+    canInteractSquare: (Square) -> Boolean,
     onSquareTap: (Square) -> Unit,
     onPieceDrop: (Square, Square) -> Unit,
     onSelectPromotion: (PieceType) -> Unit,
     onCancelPromotion: () -> Unit,
-    onPlayBestMove: () -> Unit,
-    onFlip: () -> Unit,
+    onSelectMyColor: (PieceColor) -> Unit,
     onUndo: () -> Unit,
     onReset: () -> Unit,
     onRetryEngine: () -> Unit,
     onLaunchOverlay: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val currentFen = ChessRules.toFen(uiState.game.position)
-    val isTerminal = uiState.game.gameStatus == GameStatus.CHECKMATE ||
-        uiState.game.gameStatus == GameStatus.STALEMATE ||
-        uiState.game.gameStatus == GameStatus.DRAW_FIFTY_MOVE ||
-        uiState.game.gameStatus == GameStatus.DRAW_INSUFFICIENT_MATERIAL ||
-        uiState.game.gameStatus == GameStatus.DRAW_THREEFOLD
-
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -78,6 +70,7 @@ fun BoardScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             TurnAndStatusBar(
+                myColor = uiState.game.myColor,
                 turn = uiState.game.position.turn,
                 gameStatus = uiState.game.gameStatus,
                 capturedByWhite = uiState.game.capturedByWhite,
@@ -91,6 +84,7 @@ fun BoardScreen(
                 showCoordinates = uiState.settings.showCoordinates,
                 showBestMoveArrow = uiState.settings.showBestMoveArrow,
                 analysis = uiState.engineAnalysis,
+                canInteractSquare = canInteractSquare,
                 onSquareTap = onSquareTap,
                 onPieceDrop = onPieceDrop,
                 onSelectPromotion = onSelectPromotion,
@@ -99,20 +93,22 @@ fun BoardScreen(
             )
 
             EngineAnalysisCard(
+                myColor = uiState.game.myColor,
+                turn = uiState.game.position.turn,
                 engineStatus = uiState.engineStatus,
                 analysis = uiState.engineAnalysis,
-                currentFen = currentFen,
+                currentFen = uiState.game.fen,
                 searchDepth = uiState.settings.searchDepth,
-                canPlayBestMove = !isTerminal,
-                onPlayBestMove = onPlayBestMove,
+                hintMessage = uiState.assistantHintMessage,
                 onRetryEngine = onRetryEngine
             )
 
             MoveHistoryStrip(history = uiState.game.moveHistory)
 
             BoardControlsRow(
+                myColor = uiState.game.myColor,
                 canUndo = uiState.game.moveHistory.isNotEmpty(),
-                onFlip = onFlip,
+                onSelectMyColor = onSelectMyColor,
                 onUndo = onUndo,
                 onReset = onReset
             ) {

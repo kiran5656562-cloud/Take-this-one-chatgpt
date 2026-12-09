@@ -138,12 +138,12 @@ class FloatingChessService : Service() {
                         uiState = uiState,
                         isMinimized = isMinimizedState,
                         panelWidthDp = panelWidthDp,
+                        canInteractSquare = controller::canInteractPieceAt,
                         onSquareTap = controller::onSquareTapped,
                         onPieceDrop = controller::onPieceDropped,
                         onSelectPromotion = controller::selectPromotion,
                         onCancelPromotion = controller::cancelPromotion,
-                        onPlayBestMove = { controller.playSuggestedBestMove() },
-                        onFlip = controller::flipBoard,
+                        onSelectMyColor = controller::selectMyColor,
                         onUndo = controller::undoMove,
                         onReset = controller::resetBoard,
                         onRetryEngine = controller::retryEngine,
@@ -204,8 +204,11 @@ class FloatingChessService : Service() {
         val approxWidth = if (isMinimizedState) dpToPx(140) else panelWidthPxState
         val maxX = (screenW - approxWidth / 3).coerceAtLeast(0)
         val maxY = (screenH - dpToPx(80)).coerceAtLeast(0)
-        params.x = newX.coerceIn(-approxWidth / 2, maxX)
-        params.y = newY.coerceIn(0, maxY)
+        val clampedX = newX.coerceIn(-approxWidth / 2, maxX)
+        val clampedY = newY.coerceIn(0, maxY)
+        if (params.x == clampedX && params.y == clampedY) return
+        params.x = clampedX
+        params.y = clampedY
         try {
             windowManager.updateViewLayout(view, params)
         } catch (_: Throwable) {
@@ -219,6 +222,7 @@ class FloatingChessService : Service() {
         val minW = dpToPx(220)
         val maxW = (screenW * 0.96f).roundToInt().coerceAtLeast(minW)
         val clamped = targetWidthPx.coerceIn(minW, maxW)
+        if (clamped == panelWidthPxState) return
         panelWidthPxState = clamped
 
         val params = windowLayoutParams ?: return

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
@@ -15,6 +16,8 @@ import android.webkit.WebViewClient
 import com.example.chess.ChessPosition
 import com.example.chess.ChessRules
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,13 +27,21 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.io.IOException
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class WebViewStockfishEngine(
     context: Context,
     private val scope: CoroutineScope
 ) : ChessEngineClient {
 
+    private data class SearchRequest(
+        val position: ChessPosition,
+        val fen: String,
+        val depth: Int
+    )
+
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val engineDispatcher = Dispatchers.Default.limitedParallelism(1)
 
     private val _status = MutableStateFlow<EngineStatus>(EngineStatus.Initializing)
     override val status: StateFlow<EngineStatus> = _status.asStateFlow()
@@ -43,16 +54,18 @@ class WebViewStockfishEngine(
     private var isEngineReady = false
     private var isDisposed = false
     private var isSearching = false
+    private var stopSentForActiveSearch = false
 
-    private var activePosition: ChessPosition? = null
-    private var activeFen: String? = null
-    private var activeDepth: Int = 12
+    private var activeRequest: SearchRequest? = null
+    private var activeGeneration: Long = 0L
     private var latestInfoForActiveSearch: EngineAnalysis? = null
+    private var lastInfoEmitUptimeMs: Long = 0L
 
-    private var pendingPosition: ChessPosition? = null
-    private var pendingDepth: Int = 12
+    private var pendingRequest: SearchRequest? = null
+    private var lastCompletedKey: Pair<String, Int>? = null
+
     private var initTimeoutJob: Job? = null
-    private var searchGeneration: Long = 0L
+    private var stopWatchdogJob: Job? = null
 
     init {
         initializeWebView()
@@ -63,10 +76,16 @@ class WebViewStockfishEngine(
         mainHandler.post {
             if (isDisposed) return@post
             cleanupWebViewOnly()
-            isEngineReady = false
-            isSearching = false
-            _status.value = EngineStatus.Initializing
-            startInitTimeout()
+            scope.launch(engineDispatcher) {
+                isEngineReady = false
+                isSearching = false
+                stopSentForActiveSearch = false
+                activeRequest = null
+                latestInfoForActiveSearch = null
+                lastCompletedKey = null
+                _status.value = EngineStatus.Initializing
+                startInitTimeout()
+            }
 
             try {
                 val wv = WebView(appContext)
@@ -109,8 +128,10 @@ class WebViewStockfishEngine(
                                 headers,
                                 stream
                             )
-                        } catch (e: IOException) {
-                            reportError("Missing local engine asset: $assetRelPath")
+                        } catch (_: IOException) {
+                            scope.launch(engineDispatcher) {
+                                reportError("Missing local engine asset: $assetRelPath")
+                            }
                             null
                         }
                     }
@@ -121,7 +142,9 @@ class WebViewStockfishEngine(
                         error: WebResourceError?
                     ) {
                         if (request?.isForMainFrame == true) {
-                            reportError("Stockfish bridge load error: ${error?.description}")
+                            scope.launch(engineDispatcher) {
+                                reportError("Stockfish bridge load error: ${error?.description}")
+                            }
                         }
                     }
 
@@ -129,22 +152,26 @@ class WebViewStockfishEngine(
                         view: WebView?,
                         detail: RenderProcessGoneDetail?
                     ): Boolean {
-                        reportError("Engine WebView process exited unexpectedly. Tap retry to restart.")
-                        cleanupWebViewOnly()
+                        scope.launch(engineDispatcher) {
+                            reportError("Engine WebView process exited unexpectedly. Tap retry to restart.")
+                        }
+                        mainHandler.post { cleanupWebViewOnly() }
                         return true
                     }
                 }
                 webView = wv
                 wv.loadUrl(BRIDGE_URL)
             } catch (t: Throwable) {
-                reportError("Unable to create local Stockfish runtime: ${t.message ?: "Unknown error"}")
+                scope.launch(engineDispatcher) {
+                    reportError("Unable to create local Stockfish runtime: ${t.message ?: "Unknown error"}")
+                }
             }
         }
     }
 
     private fun startInitTimeout() {
         initTimeoutJob?.cancel()
-        initTimeoutJob = scope.launch {
+        initTimeoutJob = scope.launch(engineDispatcher) {
             delay(15_000L)
             if (!isEngineReady && !isDisposed && _status.value is EngineStatus.Initializing) {
                 reportError("Stockfish initialization timed out on this device.")
@@ -154,25 +181,47 @@ class WebViewStockfishEngine(
 
     override fun analyzePosition(position: ChessPosition, depth: Int) {
         val clampedDepth = depth.coerceIn(4, 20)
-        val legal = ChessRules.legalMoves(position)
-        if (legal.isEmpty()) {
-            stopAnalysis()
-            _analysis.value = null
-            return
-        }
+        scope.launch(engineDispatcher) {
+            if (isDisposed) return@launch
+            val legal = ChessRules.legalMoves(position)
+            if (legal.isEmpty()) {
+                cancelActiveAndClearPending(clearAnalysis = true)
+                return@launch
+            }
 
-        mainHandler.post {
-            if (isDisposed) return@post
-            pendingPosition = position
-            pendingDepth = clampedDepth
+            val fen = ChessRules.toFen(position)
+            val key = fen to clampedDepth
+
+            // Skip duplicate search if already analyzing or already finished for exact same FEN & depth
+            val currentActive = activeRequest
+            if (isSearching && !stopSentForActiveSearch && currentActive != null &&
+                currentActive.fen == fen && currentActive.depth == clampedDepth
+            ) {
+                return@launch
+            }
+            val currentAnalysis = _analysis.value
+            if (!isSearching && pendingRequest == null && lastCompletedKey == key &&
+                currentAnalysis != null && currentAnalysis.fen == fen && currentAnalysis.isComplete
+            ) {
+                return@launch
+            }
+
+            pendingRequest = SearchRequest(position = position, fen = fen, depth = clampedDepth)
+            if (_analysis.value?.fen != fen) {
+                _analysis.value = null
+            }
 
             if (!isEngineReady) {
-                return@post
+                return@launch
             }
 
             if (isSearching) {
-                // Stop current search first; once bestmove arrives, pending search starts cleanly.
-                sendCommand("stop")
+                activeGeneration++
+                if (!stopSentForActiveSearch) {
+                    stopSentForActiveSearch = true
+                    sendCommand("stop")
+                    scheduleStopWatchdog(activeGeneration)
+                }
             } else {
                 dispatchPendingSearch()
             }
@@ -180,25 +229,27 @@ class WebViewStockfishEngine(
     }
 
     override fun stopAnalysis() {
-        mainHandler.post {
-            pendingPosition = null
-            if (isEngineReady && isSearching) {
-                sendCommand("stop")
-            }
+        scope.launch(engineDispatcher) {
+            if (isDisposed) return@launch
+            cancelActiveAndClearPending(clearAnalysis = false)
         }
     }
 
     override fun newGame() {
-        mainHandler.post {
-            pendingPosition = null
+        scope.launch(engineDispatcher) {
+            if (isDisposed) return@launch
+            pendingRequest = null
+            lastCompletedKey = null
             latestInfoForActiveSearch = null
+            activeGeneration++
             _analysis.value = null
             if (isEngineReady) {
-                if (isSearching) {
+                if (isSearching && !stopSentForActiveSearch) {
+                    stopSentForActiveSearch = true
                     sendCommand("stop")
+                    scheduleStopWatchdog(activeGeneration)
                 }
                 sendCommand("ucinewgame")
-                sendCommand("isready")
             }
         }
     }
@@ -210,8 +261,43 @@ class WebViewStockfishEngine(
     override fun release() {
         isDisposed = true
         initTimeoutJob?.cancel()
+        stopWatchdogJob?.cancel()
         mainHandler.post {
             cleanupWebViewOnly()
+        }
+    }
+
+    private fun cancelActiveAndClearPending(clearAnalysis: Boolean) {
+        pendingRequest = null
+        activeGeneration++
+        if (clearAnalysis) {
+            latestInfoForActiveSearch = null
+            lastCompletedKey = null
+            _analysis.value = null
+        }
+        if (isEngineReady && isSearching && !stopSentForActiveSearch) {
+            stopSentForActiveSearch = true
+            sendCommand("stop")
+            scheduleStopWatchdog(activeGeneration)
+        }
+        if (!isSearching && isEngineReady) {
+            _status.value = EngineStatus.Ready(engineName)
+        }
+    }
+
+    private fun scheduleStopWatchdog(expectedGen: Long) {
+        stopWatchdogJob?.cancel()
+        stopWatchdogJob = scope.launch(engineDispatcher) {
+            delay(1_500L)
+            if (!isDisposed && isSearching && stopSentForActiveSearch && activeGeneration == expectedGen) {
+                isSearching = false
+                stopSentForActiveSearch = false
+                if (pendingRequest != null && isEngineReady) {
+                    dispatchPendingSearch()
+                } else if (isEngineReady) {
+                    _status.value = EngineStatus.Ready(engineName)
+                }
+            }
         }
     }
 
@@ -231,27 +317,28 @@ class WebViewStockfishEngine(
     }
 
     private fun dispatchPendingSearch() {
-        val pos = pendingPosition ?: return
-        val depth = pendingDepth
-        pendingPosition = null
+        val req = pendingRequest ?: return
+        pendingRequest = null
+        stopWatchdogJob?.cancel()
 
-        val fen = ChessRules.toFen(pos)
-        searchGeneration++
-        activePosition = pos
-        activeFen = fen
-        activeDepth = depth
+        activeGeneration++
+        activeRequest = req
         latestInfoForActiveSearch = null
+        lastInfoEmitUptimeMs = 0L
         isSearching = true
-        _status.value = EngineStatus.Analyzing(engineName, depth)
+        stopSentForActiveSearch = false
+        _status.value = EngineStatus.Analyzing(engineName, req.depth)
 
-        sendCommand("position fen $fen")
-        sendCommand("go depth $depth")
+        sendCommand("position fen ${req.fen}")
+        sendCommand("go depth ${req.depth}")
     }
 
     private fun sendCommand(cmd: String) {
-        val wv = webView ?: return
         val quoted = JSONObject.quote(cmd)
-        wv.evaluateJavascript("window.sendUciCommand && window.sendUciCommand($quoted);", null)
+        mainHandler.post {
+            val wv = webView ?: return@post
+            wv.evaluateJavascript("window.sendUciCommand && window.sendUciCommand($quoted);", null)
+        }
     }
 
     private fun handleUciLine(line: String) {
@@ -270,26 +357,52 @@ class WebViewStockfishEngine(
                 if (!isSearching) {
                     _status.value = EngineStatus.Ready(engineName)
                 }
-                if (pendingPosition != null && !isSearching) {
+                if (pendingRequest != null && !isSearching) {
                     dispatchPendingSearch()
                 }
             }
             is UciEvent.Info -> {
-                val pos = activePosition ?: return
-                val fen = activeFen ?: return
+                val req = activeRequest ?: return
+                if (stopSentForActiveSearch) return
                 val firstUci = event.pvUci.firstOrNull() ?: return
-                if (ChessRules.parseUciMove(pos, firstUci) == null) return
+                if (ChessRules.parseUciMove(req.position, firstUci) == null) return
+
+                val now = SystemClock.uptimeMillis()
+                val shouldEmit = event.depth >= req.depth ||
+                    (event.depth >= 4 && now - lastInfoEmitUptimeMs >= INFO_EMIT_INTERVAL_MS)
 
                 val (scoreText, cpWhite, mateWhite) = UciParser.formatScoreForWhite(
                     cpSideToMove = event.cpScoreSideToMove,
                     mateSideToMove = event.mateSideToMove,
-                    sideToMove = pos.turn
+                    sideToMove = req.position.turn
                 )
-                val pvSan = ChessRules.pvToSan(pos, event.pvUci, maxMoves = 7)
-                val bestSan = pvSan.firstOrNull() ?: UciParser.formatSingleMoveSan(pos, firstUci)
+
+                if (!shouldEmit) {
+                    // Cache lightweight summary without running full PV-to-SAN conversion on every early ply
+                    latestInfoForActiveSearch = EngineAnalysis(
+                        fen = req.fen,
+                        depth = event.depth,
+                        bestMoveUci = firstUci,
+                        bestMoveSan = latestInfoForActiveSearch?.takeIf { it.bestMoveUci == firstUci }?.bestMoveSan
+                            ?: UciParser.formatSingleMoveSan(req.position, firstUci),
+                        scoreText = scoreText,
+                        cpScoreWhite = cpWhite,
+                        mateInMovesWhite = mateWhite,
+                        pvUci = event.pvUci,
+                        pvSan = emptyList(),
+                        nodes = event.nodes,
+                        nps = event.nps,
+                        isComplete = false
+                    )
+                    return
+                }
+
+                lastInfoEmitUptimeMs = now
+                val pvSan = ChessRules.pvToSan(req.position, event.pvUci, maxMoves = 6)
+                val bestSan = pvSan.firstOrNull() ?: UciParser.formatSingleMoveSan(req.position, firstUci)
 
                 val update = EngineAnalysis(
-                    fen = fen,
+                    fen = req.fen,
                     depth = event.depth,
                     bestMoveUci = firstUci,
                     bestMoveSan = bestSan,
@@ -306,83 +419,91 @@ class WebViewStockfishEngine(
                 _analysis.value = update
             }
             is UciEvent.BestMove -> {
+                stopWatchdogJob?.cancel()
                 isSearching = false
-                val pos = activePosition
-                val fen = activeFen
-                if (pendingPosition != null) {
-                    // Position already changed while previous search was stopping; discard stale result and analyze new board.
+                val wasCanceled = stopSentForActiveSearch
+                stopSentForActiveSearch = false
+                val req = activeRequest
+
+                if (pendingRequest != null) {
                     dispatchPendingSearch()
                     return
                 }
                 _status.value = EngineStatus.Ready(engineName)
-                if (pos != null && fen != null && event.moveUci != "(none)") {
-                    val prev = latestInfoForActiveSearch
-                    val bestSan = if (prev != null && prev.bestMoveUci == event.moveUci) {
-                        prev.bestMoveSan
-                    } else {
-                        UciParser.formatSingleMoveSan(pos, event.moveUci)
-                    }
-                    val pvUci = if (prev != null && prev.bestMoveUci == event.moveUci && prev.pvUci.isNotEmpty()) {
-                        prev.pvUci
-                    } else {
-                        listOf(event.moveUci)
-                    }
-                    val pvSan = if (prev != null && prev.bestMoveUci == event.moveUci && prev.pvSan.isNotEmpty()) {
-                        prev.pvSan
-                    } else {
-                        listOf(bestSan)
-                    }
-                    _analysis.value = EngineAnalysis(
-                        fen = fen,
-                        depth = prev?.depth ?: activeDepth,
-                        bestMoveUci = event.moveUci,
-                        bestMoveSan = bestSan,
-                        ponderUci = event.ponderUci,
-                        scoreText = prev?.scoreText ?: "0.00",
-                        cpScoreWhite = prev?.cpScoreWhite,
-                        mateInMovesWhite = prev?.mateInMovesWhite,
-                        pvUci = pvUci,
-                        pvSan = pvSan,
-                        nodes = prev?.nodes ?: 0L,
-                        nps = prev?.nps ?: 0L,
-                        isComplete = true
-                    )
+                if (wasCanceled || req == null || event.moveUci == "(none)") {
+                    return
                 }
+
+                val prev = latestInfoForActiveSearch
+                val bestSan = if (prev != null && prev.bestMoveUci == event.moveUci) {
+                    prev.bestMoveSan
+                } else {
+                    UciParser.formatSingleMoveSan(req.position, event.moveUci)
+                }
+                val pvUci = if (prev != null && prev.bestMoveUci == event.moveUci && prev.pvUci.isNotEmpty()) {
+                    prev.pvUci
+                } else {
+                    listOf(event.moveUci)
+                }
+                val pvSan = if (prev != null && prev.bestMoveUci == event.moveUci && prev.pvSan.isNotEmpty()) {
+                    prev.pvSan
+                } else {
+                    ChessRules.pvToSan(req.position, pvUci, maxMoves = 6).ifEmpty { listOf(bestSan) }
+                }
+
+                lastCompletedKey = req.fen to req.depth
+                _analysis.value = EngineAnalysis(
+                    fen = req.fen,
+                    depth = prev?.depth ?: req.depth,
+                    bestMoveUci = event.moveUci,
+                    bestMoveSan = bestSan,
+                    ponderUci = event.ponderUci,
+                    scoreText = prev?.scoreText ?: "0.00",
+                    cpScoreWhite = prev?.cpScoreWhite,
+                    mateInMovesWhite = prev?.mateInMovesWhite,
+                    pvUci = pvUci,
+                    pvSan = pvSan,
+                    nodes = prev?.nodes ?: 0L,
+                    nps = prev?.nps ?: 0L,
+                    isComplete = true
+                )
             }
         }
     }
 
     private fun reportError(message: String) {
         initTimeoutJob?.cancel()
+        stopWatchdogJob?.cancel()
         isEngineReady = false
         isSearching = false
+        stopSentForActiveSearch = false
         _status.value = EngineStatus.Error(message)
     }
 
     private inner class StockfishJsBridge {
         @JavascriptInterface
         fun onWorkerCreated(@Suppress("UNUSED_PARAMETER") msg: String) {
-            mainHandler.post {
-                if (!isDisposed) {
-                    sendCommand("uci")
-                }
-            }
+            sendCommand("uci")
         }
 
         @JavascriptInterface
         fun onUciLine(line: String) {
-            mainHandler.post {
-                if (!isDisposed) {
-                    handleUciLine(line)
+            if (!isDisposed) {
+                scope.launch(engineDispatcher) {
+                    if (!isDisposed) {
+                        handleUciLine(line)
+                    }
                 }
             }
         }
 
         @JavascriptInterface
         fun onEngineError(errorMessage: String) {
-            mainHandler.post {
-                if (!isDisposed) {
-                    reportError(errorMessage.ifBlank { "Stockfish engine failed to start." })
+            if (!isDisposed) {
+                scope.launch(engineDispatcher) {
+                    if (!isDisposed) {
+                        reportError(errorMessage.ifBlank { "Stockfish engine failed to start." })
+                    }
                 }
             }
         }
@@ -392,5 +513,6 @@ class WebViewStockfishEngine(
         private const val ASSET_HOST = "appassets.androidplatform.net"
         private const val ASSET_PREFIX = "/assets/stockfish/"
         private const val BRIDGE_URL = "https://$ASSET_HOST${ASSET_PREFIX}engine.html"
+        private const val INFO_EMIT_INTERVAL_MS = 120L
     }
 }

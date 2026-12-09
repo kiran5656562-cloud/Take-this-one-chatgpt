@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,9 +38,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -51,9 +51,7 @@ import androidx.compose.ui.unit.sp
 import com.example.ChessGameState
 import com.example.PendingPromotion
 import com.example.chess.ChessPiece
-import com.example.chess.ChessRules
 import com.example.chess.GameStatus
-import com.example.chess.PieceColor
 import com.example.chess.PieceType
 import com.example.chess.Square
 import com.example.data.BoardThemeId
@@ -63,6 +61,11 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 
+private data class CachedCoordLabel(
+    val layout: TextLayoutResult,
+    val topLeft: Offset
+)
+
 @Composable
 fun InteractiveChessboard(
     gameState: ChessGameState,
@@ -70,6 +73,7 @@ fun InteractiveChessboard(
     showCoordinates: Boolean,
     showBestMoveArrow: Boolean,
     analysis: EngineAnalysis?,
+    canInteractSquare: (Square) -> Boolean,
     onSquareTap: (Square) -> Unit,
     onPieceDrop: (Square, Square) -> Unit,
     onSelectPromotion: (PieceType) -> Unit,
@@ -77,6 +81,7 @@ fun InteractiveChessboard(
     modifier: Modifier = Modifier
 ) {
     val latestGame by rememberUpdatedState(gameState)
+    val latestCanInteract by rememberUpdatedState(canInteractSquare)
     val latestTap by rememberUpdatedState(onSquareTap)
     val latestDrop by rememberUpdatedState(onPieceDrop)
 
@@ -85,18 +90,22 @@ fun InteractiveChessboard(
     var dragHoverSquare by remember { mutableStateOf<Square?>(null) }
 
     val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current.density
     val touchSlop = LocalViewConfiguration.current.touchSlop
 
-    val bestFromSquare = remember(analysis, showBestMoveArrow, gameState.position) {
-        if (!showBestMoveArrow || analysis == null) null
-        else if (ChessRules.toFen(gameState.position) != analysis.fen) null
-        else Square.fromAlgebraic(analysis.bestMoveUci.take(2))
+    // Precompute best-move arrow endpoints without calling ChessRules.toFen in draw/composition
+    val matchingAnalysis = remember(analysis, gameState.fen) {
+        analysis?.takeIf { it.fen == gameState.fen }
     }
-    val bestToSquare = remember(analysis, showBestMoveArrow, gameState.position) {
-        if (!showBestMoveArrow || analysis == null) null
-        else if (ChessRules.toFen(gameState.position) != analysis.fen) null
-        else if (analysis.bestMoveUci.length >= 4) Square.fromAlgebraic(analysis.bestMoveUci.substring(2, 4))
-        else null
+    val bestFromSquare = remember(matchingAnalysis, showBestMoveArrow) {
+        if (!showBestMoveArrow || matchingAnalysis == null) null
+        else Square.fromAlgebraic(matchingAnalysis.bestMoveUci.take(2))
+    }
+    val bestToSquare = remember(matchingAnalysis, showBestMoveArrow) {
+        if (!showBestMoveArrow || matchingAnalysis == null) null
+        else if (matchingAnalysis.bestMoveUci.length >= 4) {
+            Square.fromAlgebraic(matchingAnalysis.bestMoveUci.substring(2, 4))
+        } else null
     }
 
     BoxWithConstraints(
@@ -106,8 +115,50 @@ fun InteractiveChessboard(
             .border(1.dp, Color(0x44FFFFFF), RoundedCornerShape(10.dp))
             .testTag("chessboard_canvas")
     ) {
-        val boardPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val boardPxInt = constraints.maxWidth.coerceAtLeast(1)
+        val boardPx = boardPxInt.toFloat()
         val sqPx = boardPx / 8f
+        val isFlipped = gameState.isBoardFlipped
+
+        // Cache all 16 coordinate text layouts outside Canvas.onDraw to avoid per-frame text shaping
+        val cachedCoords = remember(boardPxInt, isFlipped, theme, showCoordinates, density) {
+            if (!showCoordinates || sqPx < 24f) {
+                emptyList()
+            } else {
+                val fontSizeSp = (sqPx * 0.18f / density).coerceIn(7f, 11f).sp
+                val items = ArrayList<CachedCoordLabel>(16)
+                for (vc in 0 until 8) {
+                    val fileChar = if (isFlipped) ('h' - vc) else ('a' + vc)
+                    val isLight = (7 + vc) % 2 == 0
+                    val color = if (isLight) theme.darkSquare else theme.lightSquare
+                    val layout = textMeasurer.measure(
+                        text = fileChar.toString(),
+                        style = TextStyle(color = color, fontSize = fontSizeSp, fontWeight = FontWeight.Bold)
+                    )
+                    items += CachedCoordLabel(
+                        layout = layout,
+                        topLeft = Offset(
+                            vc * sqPx + sqPx - layout.size.width - sqPx * 0.06f,
+                            8f * sqPx - layout.size.height - sqPx * 0.04f
+                        )
+                    )
+                }
+                for (vr in 0 until 8) {
+                    val rankDigit = if (isFlipped) (vr + 1) else (8 - vr)
+                    val isLight = (vr + 0) % 2 == 0
+                    val color = if (isLight) theme.darkSquare else theme.lightSquare
+                    val layout = textMeasurer.measure(
+                        text = rankDigit.toString(),
+                        style = TextStyle(color = color, fontSize = fontSizeSp, fontWeight = FontWeight.Bold)
+                    )
+                    items += CachedCoordLabel(
+                        layout = layout,
+                        topLeft = Offset(sqPx * 0.06f, vr * sqPx + sqPx * 0.04f)
+                    )
+                }
+                items
+            }
+        }
 
         fun pointToSquare(offset: Offset): Square? {
             val visualCol = (offset.x / sqPx).toInt()
@@ -118,10 +169,111 @@ fun InteractiveChessboard(
             return Square(row, col)
         }
 
+        // Layer 1: Static board, highlights, cached coordinates, stationary pieces, best-move arrow
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val cell = size.width / 8f
+            val pos = gameState.position
+
+            fun squareTopLeft(sq: Square): Offset {
+                val vc = if (isFlipped) 7 - sq.col else sq.col
+                val vr = if (isFlipped) 7 - sq.row else sq.row
+                return Offset(vc * cell, vr * cell)
+            }
+
+            // 1. Squares & move highlights
+            for (r in 0 until 8) {
+                for (c in 0 until 8) {
+                    val sq = Square(r, c)
+                    val tl = squareTopLeft(sq)
+                    val isLight = (r + c) % 2 == 0
+                    drawRect(
+                        color = if (isLight) theme.lightSquare else theme.darkSquare,
+                        topLeft = tl,
+                        size = Size(cell, cell)
+                    )
+                    if (gameState.lastMove?.from == sq || gameState.lastMove?.to == sq) {
+                        drawRect(color = theme.lastMoveSquare, topLeft = tl, size = Size(cell, cell))
+                    }
+                    if (gameState.selectedSquare == sq || draggedFrom == sq) {
+                        drawRect(
+                            color = theme.selectedSquare.copy(alpha = 0.72f),
+                            topLeft = tl,
+                            size = Size(cell, cell)
+                        )
+                    }
+                }
+            }
+
+            // 2. King check highlight
+            if (gameState.gameStatus == GameStatus.CHECK || gameState.gameStatus == GameStatus.CHECKMATE) {
+                val kingIdx = pos.board.indexOfFirst { it?.type == PieceType.KING && it.color == pos.turn }
+                if (kingIdx >= 0) {
+                    val kingTl = squareTopLeft(Square.fromIndex(kingIdx))
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color(0xDDFF3B30), Color(0x00FF3B30)),
+                            center = Offset(kingTl.x + cell / 2f, kingTl.y + cell / 2f),
+                            radius = cell * 0.65f
+                        ),
+                        topLeft = kingTl,
+                        size = Size(cell, cell)
+                    )
+                }
+            }
+
+            // 3. Cached coordinate labels
+            for (coord in cachedCoords) {
+                drawText(textLayoutResult = coord.layout, topLeft = coord.topLeft)
+            }
+
+            // 4. Stationary pieces
+            for (idx in 0 until 64) {
+                val piece = pos.board[idx] ?: continue
+                val sq = Square.fromIndex(idx)
+                if (sq == draggedFrom) continue
+                drawChessPiece(
+                    piece = piece,
+                    topLeft = squareTopLeft(sq),
+                    squareSize = cell
+                )
+            }
+
+            // 5. Legal opponent move dots & capture rings
+            for (target in gameState.legalTargetsForSelected) {
+                val tl = squareTopLeft(target)
+                val center = Offset(tl.x + cell / 2f, tl.y + cell / 2f)
+                val isCapture = pos.pieceAt(target) != null || pos.enPassantTarget == target
+                if (isCapture) {
+                    drawCircle(
+                        color = Color(0x660B1117),
+                        radius = cell * 0.43f,
+                        center = center,
+                        style = Stroke(width = (cell * 0.09f).coerceAtLeast(2.5f))
+                    )
+                } else {
+                    drawCircle(
+                        color = Color(0x660B1117),
+                        radius = cell * 0.16f,
+                        center = center
+                    )
+                }
+            }
+
+            // 6. Stockfish best-move recommendation arrow
+            if (bestFromSquare != null && bestToSquare != null && bestFromSquare != bestToSquare) {
+                val fromTl = squareTopLeft(bestFromSquare)
+                val toTl = squareTopLeft(bestToSquare)
+                val start = Offset(fromTl.x + cell / 2f, fromTl.y + cell / 2f)
+                val end = Offset(toTl.x + cell / 2f, toTl.y + cell / 2f)
+                drawBestMoveArrow(start = start, end = end, cellSize = cell, color = theme.bestMoveArrow)
+            }
+        }
+
+        // Layer 2: Lightweight drag-only Canvas + pointer handling (avoids redrawing full board at 120Hz)
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(sqPx, gameState.isBoardFlipped) {
+                .pointerInput(boardPxInt, isFlipped) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val startSq = pointToSquare(down.position)
@@ -129,10 +281,7 @@ fun InteractiveChessboard(
                         val startPos = down.position
 
                         if (startSq != null) {
-                            val startPiece = latestGame.position.pieceAt(startSq)
-                            val canDrag = startPiece != null &&
-                                startPiece.color == latestGame.position.turn &&
-                                latestGame.pendingPromotion == null
+                            val canDrag = latestCanInteract(startSq)
 
                             while (true) {
                                 val event = awaitPointerEvent()
@@ -164,7 +313,9 @@ fun InteractiveChessboard(
                                 if (!isDragging && canDrag && dist > touchSlop) {
                                     isDragging = true
                                     draggedFrom = startSq
-                                    latestTap(startSq)
+                                    if (latestGame.selectedSquare != startSq) {
+                                        latestTap(startSq)
+                                    }
                                 }
                                 if (isDragging) {
                                     dragPosition = change.position
@@ -176,131 +327,34 @@ fun InteractiveChessboard(
                     }
                 }
         ) {
+            val draggingSq = draggedFrom ?: return@Canvas
+            val pointer = dragPosition ?: return@Canvas
             val cell = size.width / 8f
-            val pos = gameState.position
-            val isFlipped = gameState.isBoardFlipped
 
-            fun squareTopLeft(sq: Square): Offset {
-                val vc = if (isFlipped) 7 - sq.col else sq.col
-                val vr = if (isFlipped) 7 - sq.row else sq.row
-                return Offset(vc * cell, vr * cell)
-            }
-
-            // 1. Draw squares & highlights
-            for (r in 0 until 8) {
-                for (c in 0 until 8) {
-                    val sq = Square(r, c)
-                    val tl = squareTopLeft(sq)
-                    val isLight = (r + c) % 2 == 0
-                    drawRect(
-                        color = if (isLight) theme.lightSquare else theme.darkSquare,
-                        topLeft = tl,
-                        size = Size(cell, cell)
-                    )
-
-                    if (gameState.lastMove?.from == sq || gameState.lastMove?.to == sq) {
-                        drawRect(color = theme.lastMoveSquare, topLeft = tl, size = Size(cell, cell))
-                    }
-                    if (gameState.selectedSquare == sq || draggedFrom == sq) {
-                        drawRect(color = theme.selectedSquare.copy(alpha = 0.72f), topLeft = tl, size = Size(cell, cell))
-                    }
-                    if (dragHoverSquare == sq && sq in gameState.legalTargetsForSelected) {
-                        drawRect(
-                            color = theme.accentColor.copy(alpha = 0.45f),
-                            topLeft = tl,
-                            size = Size(cell, cell),
-                            style = Stroke(width = (cell * 0.08f).coerceAtLeast(2f))
-                        )
-                    }
-                }
-            }
-
-            // 2. Check highlight on King square
-            if (gameState.gameStatus == GameStatus.CHECK || gameState.gameStatus == GameStatus.CHECKMATE) {
-                val kingIdx = pos.board.indexOfFirst { it?.type == PieceType.KING && it.color == pos.turn }
-                if (kingIdx >= 0) {
-                    val kingTl = squareTopLeft(Square.fromIndex(kingIdx))
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            colors = listOf(Color(0xDDFF3B30), Color(0x00FF3B30)),
-                            center = Offset(kingTl.x + cell / 2f, kingTl.y + cell / 2f),
-                            radius = cell * 0.65f
-                        ),
-                        topLeft = kingTl,
-                        size = Size(cell, cell)
-                    )
-                }
-            }
-
-            // 3. Coordinates
-            if (showCoordinates && cell >= 24f) {
-                drawCoordinates(
-                    cell = cell,
-                    isFlipped = isFlipped,
-                    theme = theme,
-                    textMeasurer = textMeasurer
+            val hover = dragHoverSquare
+            if (hover != null && hover in gameState.legalTargetsForSelected) {
+                val vc = if (isFlipped) 7 - hover.col else hover.col
+                val vr = if (isFlipped) 7 - hover.row else hover.row
+                drawRect(
+                    color = theme.accentColor.copy(alpha = 0.45f),
+                    topLeft = Offset(vc * cell, vr * cell),
+                    size = Size(cell, cell),
+                    style = Stroke(width = (cell * 0.08f).coerceAtLeast(2f))
                 )
             }
 
-            // 4. Pieces (excluding currently dragged piece)
-            for (idx in 0 until 64) {
-                val piece = pos.board[idx] ?: continue
-                val sq = Square.fromIndex(idx)
-                if (sq == draggedFrom) continue
+            val piece = gameState.position.pieceAt(draggingSq)
+            if (piece != null) {
+                val enlarged = cell * 1.18f
                 drawChessPiece(
                     piece = piece,
-                    topLeft = squareTopLeft(sq),
-                    squareSize = cell
+                    topLeft = Offset(pointer.x - enlarged / 2f, pointer.y - enlarged / 2f),
+                    squareSize = enlarged
                 )
-            }
-
-            // 5. Legal move dots & capture rings
-            for (target in gameState.legalTargetsForSelected) {
-                val tl = squareTopLeft(target)
-                val center = Offset(tl.x + cell / 2f, tl.y + cell / 2f)
-                val isCapture = pos.pieceAt(target) != null || pos.enPassantTarget == target
-                if (isCapture) {
-                    drawCircle(
-                        color = Color(0x660B1117),
-                        radius = cell * 0.43f,
-                        center = center,
-                        style = Stroke(width = (cell * 0.09f).coerceAtLeast(2.5f))
-                    )
-                } else {
-                    drawCircle(
-                        color = Color(0x660B1117),
-                        radius = cell * 0.16f,
-                        center = center
-                    )
-                }
-            }
-
-            // 6. Stockfish best-move suggestion arrow
-            if (bestFromSquare != null && bestToSquare != null && bestFromSquare != bestToSquare) {
-                val fromTl = squareTopLeft(bestFromSquare)
-                val toTl = squareTopLeft(bestToSquare)
-                val start = Offset(fromTl.x + cell / 2f, fromTl.y + cell / 2f)
-                val end = Offset(toTl.x + cell / 2f, toTl.y + cell / 2f)
-                drawBestMoveArrow(start = start, end = end, cellSize = cell, color = theme.bestMoveArrow)
-            }
-
-            // 7. Dragged piece floating under finger
-            val draggingSq = draggedFrom
-            val pointer = dragPosition
-            if (draggingSq != null && pointer != null) {
-                val piece = pos.pieceAt(draggingSq)
-                if (piece != null) {
-                    val enlarged = cell * 1.18f
-                    drawChessPiece(
-                        piece = piece,
-                        topLeft = Offset(pointer.x - enlarged / 2f, pointer.y - enlarged / 2f),
-                        squareSize = enlarged
-                    )
-                }
             }
         }
 
-        // Promotion chooser overlay
+        // Promotion chooser overlay (for opponent pawn promotion)
         gameState.pendingPromotion?.let { promo ->
             PromotionPickerOverlay(
                 promotion = promo,
@@ -308,44 +362,6 @@ fun InteractiveChessboard(
                 onDismiss = onCancelPromotion
             )
         }
-    }
-}
-
-private fun DrawScope.drawCoordinates(
-    cell: Float,
-    isFlipped: Boolean,
-    theme: BoardThemeId,
-    textMeasurer: TextMeasurer
-) {
-    val fontSizeSp = (cell * 0.18f / density).coerceIn(7f, 11f).sp
-    for (vc in 0 until 8) {
-        val fileChar = if (isFlipped) ('h' - vc) else ('a' + vc)
-        val isLight = (7 + vc) % 2 == 0
-        val color = if (isLight) theme.darkSquare else theme.lightSquare
-        val layout = textMeasurer.measure(
-            text = fileChar.toString(),
-            style = TextStyle(color = color, fontSize = fontSizeSp, fontWeight = FontWeight.Bold)
-        )
-        drawText(
-            textLayoutResult = layout,
-            topLeft = Offset(
-                vc * cell + cell - layout.size.width - cell * 0.06f,
-                8f * cell - layout.size.height - cell * 0.04f
-            )
-        )
-    }
-    for (vr in 0 until 8) {
-        val rankDigit = if (isFlipped) (vr + 1) else (8 - vr)
-        val isLight = (vr + 0) % 2 == 0
-        val color = if (isLight) theme.darkSquare else theme.lightSquare
-        val layout = textMeasurer.measure(
-            text = rankDigit.toString(),
-            style = TextStyle(color = color, fontSize = fontSizeSp, fontWeight = FontWeight.Bold)
-        )
-        drawText(
-            textLayoutResult = layout,
-            topLeft = Offset(cell * 0.06f, vr * cell + cell * 0.04f)
-        )
     }
 }
 
@@ -420,7 +436,7 @@ private fun PromotionPickerOverlay(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Promote Pawn",
+                    text = "Opponent Pawn Promotion",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )

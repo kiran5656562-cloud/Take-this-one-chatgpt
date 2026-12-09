@@ -1,14 +1,6 @@
 package com.example.ui.overlay
 
 import android.view.MotionEvent
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,9 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -60,8 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ShadowChessUiState
-import com.example.chess.ChessRules
-import com.example.chess.GameStatus
+import com.example.chess.PieceColor
 import com.example.chess.PieceType
 import com.example.chess.Square
 import com.example.engine.EngineStatus
@@ -83,12 +72,12 @@ fun FloatingOverlayContent(
     uiState: ShadowChessUiState,
     isMinimized: Boolean,
     panelWidthDp: Int,
+    canInteractSquare: (Square) -> Boolean,
     onSquareTap: (Square) -> Unit,
     onPieceDrop: (Square, Square) -> Unit,
     onSelectPromotion: (PieceType) -> Unit,
     onCancelPromotion: () -> Unit,
-    onPlayBestMove: () -> Unit,
-    onFlip: () -> Unit,
+    onSelectMyColor: (PieceColor) -> Unit,
     onUndo: () -> Unit,
     onReset: () -> Unit,
     onRetryEngine: () -> Unit,
@@ -101,48 +90,35 @@ fun FloatingOverlayContent(
     onResizeDragMove: (startWidthPx: Int, dx: Int) -> Unit,
     onSetPresetSize: (Float) -> Unit
 ) {
-    AnimatedContent(
-        targetState = isMinimized,
-        transitionSpec = {
-            (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
-                scaleIn(initialScale = 0.84f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow)))
-                .togetherWith(
-                    fadeOut(spring(stiffness = Spring.StiffnessMedium)) +
-                        scaleOut(targetScale = 0.84f, animationSpec = spring(stiffness = Spring.StiffnessMedium))
-                )
-        },
-        label = "overlay_minimize_transition"
-    ) { minimized ->
-        if (minimized) {
-            MinimizedFloatingPill(
-                uiState = uiState,
-                onRestore = onRestore,
-                onClose = onClose,
-                onDragStart = onWindowDragStart,
-                onDragMove = onWindowDragMove
-            )
-        } else {
-            ExpandedFloatingPanel(
-                uiState = uiState,
-                panelWidthDp = panelWidthDp,
-                onSquareTap = onSquareTap,
-                onPieceDrop = onPieceDrop,
-                onSelectPromotion = onSelectPromotion,
-                onCancelPromotion = onCancelPromotion,
-                onPlayBestMove = onPlayBestMove,
-                onFlip = onFlip,
-                onUndo = onUndo,
-                onReset = onReset,
-                onRetryEngine = onRetryEngine,
-                onMinimize = onMinimize,
-                onClose = onClose,
-                onWindowDragStart = onWindowDragStart,
-                onWindowDragMove = onWindowDragMove,
-                onResizeDragStart = onResizeDragStart,
-                onResizeDragMove = onResizeDragMove,
-                onSetPresetSize = onSetPresetSize
-            )
-        }
+    if (isMinimized) {
+        MinimizedFloatingPill(
+            uiState = uiState,
+            onRestore = onRestore,
+            onClose = onClose,
+            onDragStart = onWindowDragStart,
+            onDragMove = onWindowDragMove
+        )
+    } else {
+        ExpandedFloatingPanel(
+            uiState = uiState,
+            panelWidthDp = panelWidthDp,
+            canInteractSquare = canInteractSquare,
+            onSquareTap = onSquareTap,
+            onPieceDrop = onPieceDrop,
+            onSelectPromotion = onSelectPromotion,
+            onCancelPromotion = onCancelPromotion,
+            onSelectMyColor = onSelectMyColor,
+            onUndo = onUndo,
+            onReset = onReset,
+            onRetryEngine = onRetryEngine,
+            onMinimize = onMinimize,
+            onClose = onClose,
+            onWindowDragStart = onWindowDragStart,
+            onWindowDragMove = onWindowDragMove,
+            onResizeDragStart = onResizeDragStart,
+            onResizeDragMove = onResizeDragMove,
+            onSetPresetSize = onSetPresetSize
+        )
     }
 }
 
@@ -162,14 +138,14 @@ private fun MinimizedFloatingPill(
     var startWinY by remember { mutableIntStateOf(0) }
     var moved by remember { mutableStateOf(false) }
 
-    val bestSan = uiState.engineAnalysis?.takeIf {
-        it.fen == ChessRules.toFen(uiState.game.position)
-    }?.bestMoveSan
+    val activeAnalysis = uiState.engineAnalysis?.takeIf {
+        it.fen == uiState.game.fen && uiState.game.position.turn == uiState.game.myColor
+    }
 
     Surface(
         shape = CircleShape,
         color = CharcoalCard.copy(alpha = 0.96f),
-        shadowElevation = 12.dp,
+        shadowElevation = 8.dp,
         modifier = Modifier
             .border(1.5.dp, uiState.settings.boardTheme.accentColor, CircleShape)
             .testTag("minimized_floating_pill")
@@ -225,14 +201,14 @@ private fun MinimizedFloatingPill(
                 )
                 Column {
                     Text(
-                        text = bestSan ?: "Shadow",
+                        text = activeAnalysis?.bestMoveSan ?: "Shadow",
                         fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = uiState.engineAnalysis?.scoreText ?: "Tap to open",
+                        text = activeAnalysis?.scoreText ?: "Tap to open",
                         style = MaterialTheme.typography.labelSmall,
                         color = uiState.settings.boardTheme.accentColor
                     )
@@ -263,12 +239,12 @@ private fun MinimizedFloatingPill(
 private fun ExpandedFloatingPanel(
     uiState: ShadowChessUiState,
     panelWidthDp: Int,
+    canInteractSquare: (Square) -> Boolean,
     onSquareTap: (Square) -> Unit,
     onPieceDrop: (Square, Square) -> Unit,
     onSelectPromotion: (PieceType) -> Unit,
     onCancelPromotion: () -> Unit,
-    onPlayBestMove: () -> Unit,
-    onFlip: () -> Unit,
+    onSelectMyColor: (PieceColor) -> Unit,
     onUndo: () -> Unit,
     onReset: () -> Unit,
     onRetryEngine: () -> Unit,
@@ -280,13 +256,6 @@ private fun ExpandedFloatingPanel(
     onResizeDragMove: (Int, Int) -> Unit,
     onSetPresetSize: (Float) -> Unit
 ) {
-    val currentFen = ChessRules.toFen(uiState.game.position)
-    val isTerminal = uiState.game.gameStatus == GameStatus.CHECKMATE ||
-        uiState.game.gameStatus == GameStatus.STALEMATE ||
-        uiState.game.gameStatus == GameStatus.DRAW_FIFTY_MOVE ||
-        uiState.game.gameStatus == GameStatus.DRAW_INSUFFICIENT_MATERIAL ||
-        uiState.game.gameStatus == GameStatus.DRAW_THREEFOLD
-
     var dragRawX by remember { mutableFloatStateOf(0f) }
     var dragRawY by remember { mutableFloatStateOf(0f) }
     var dragWinX by remember { mutableIntStateOf(0) }
@@ -298,7 +267,7 @@ private fun ExpandedFloatingPanel(
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = Color.Transparent,
-        shadowElevation = 16.dp,
+        shadowElevation = 10.dp,
         modifier = Modifier
             .width(panelWidthDp.dp)
             .clip(RoundedCornerShape(18.dp))
@@ -417,6 +386,7 @@ private fun ExpandedFloatingPanel(
             }
 
             TurnAndStatusBar(
+                myColor = uiState.game.myColor,
                 turn = uiState.game.position.turn,
                 gameStatus = uiState.game.gameStatus,
                 capturedByWhite = uiState.game.capturedByWhite,
@@ -431,6 +401,7 @@ private fun ExpandedFloatingPanel(
                 showCoordinates = uiState.settings.showCoordinates,
                 showBestMoveArrow = uiState.settings.showBestMoveArrow,
                 analysis = uiState.engineAnalysis,
+                canInteractSquare = canInteractSquare,
                 onSquareTap = onSquareTap,
                 onPieceDrop = onPieceDrop,
                 onSelectPromotion = onSelectPromotion,
@@ -439,21 +410,23 @@ private fun ExpandedFloatingPanel(
             )
 
             EngineAnalysisCard(
+                myColor = uiState.game.myColor,
+                turn = uiState.game.position.turn,
                 engineStatus = uiState.engineStatus,
                 analysis = uiState.engineAnalysis,
-                currentFen = currentFen,
+                currentFen = uiState.game.fen,
                 searchDepth = uiState.settings.searchDepth,
-                canPlayBestMove = !isTerminal,
+                hintMessage = uiState.assistantHintMessage,
                 compact = true,
-                onPlayBestMove = onPlayBestMove,
                 onRetryEngine = onRetryEngine
             )
 
             MoveHistoryStrip(history = uiState.game.moveHistory)
 
             BoardControlsRow(
+                myColor = uiState.game.myColor,
                 canUndo = uiState.game.moveHistory.isNotEmpty(),
-                onFlip = onFlip,
+                onSelectMyColor = onSelectMyColor,
                 onUndo = onUndo,
                 onReset = onReset,
                 compact = true

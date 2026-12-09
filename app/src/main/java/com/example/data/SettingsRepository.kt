@@ -67,6 +67,7 @@ enum class BoardThemeId(
 }
 
 data class AssistantSettings(
+    val myColor: com.example.chess.PieceColor = com.example.chess.PieceColor.WHITE,
     val searchDepth: Int = 12,
     val boardTheme: BoardThemeId = BoardThemeId.CLASSIC_EMERALD,
     val showCoordinates: Boolean = true,
@@ -75,6 +76,7 @@ data class AssistantSettings(
 
 interface AssistantSettingsStore {
     val settingsFlow: Flow<AssistantSettings>
+    suspend fun setMyColor(color: com.example.chess.PieceColor)
     suspend fun setSearchDepth(depth: Int)
     suspend fun setBoardTheme(theme: BoardThemeId)
     suspend fun setShowCoordinates(show: Boolean)
@@ -84,6 +86,9 @@ interface AssistantSettingsStore {
 class SettingsRepository(private val context: Context) : AssistantSettingsStore {
 
     override val settingsFlow: Flow<AssistantSettings> = context.dataStore.data.map { prefs ->
+        val colorName = prefs[KEY_MY_COLOR] ?: com.example.chess.PieceColor.WHITE.name
+        val myColor = com.example.chess.PieceColor.entries.firstOrNull { it.name == colorName }
+            ?: com.example.chess.PieceColor.WHITE
         val depth = (prefs[KEY_DEPTH] ?: 12).coerceIn(4, 20)
         val themeName = prefs[KEY_THEME] ?: BoardThemeId.CLASSIC_EMERALD.name
         val theme = BoardThemeId.entries.firstOrNull { it.name == themeName }
@@ -91,11 +96,16 @@ class SettingsRepository(private val context: Context) : AssistantSettingsStore 
         val coords = prefs[KEY_COORDS] ?: true
         val arrow = prefs[KEY_ARROW] ?: true
         AssistantSettings(
+            myColor = myColor,
             searchDepth = depth,
             boardTheme = theme,
             showCoordinates = coords,
             showBestMoveArrow = arrow
         )
+    }
+
+    override suspend fun setMyColor(color: com.example.chess.PieceColor) {
+        context.dataStore.edit { it[KEY_MY_COLOR] = color.name }
     }
 
     override suspend fun setSearchDepth(depth: Int) {
@@ -115,6 +125,7 @@ class SettingsRepository(private val context: Context) : AssistantSettingsStore 
     }
 
     companion object {
+        private val KEY_MY_COLOR = stringPreferencesKey("my_color")
         private val KEY_DEPTH = intPreferencesKey("search_depth")
         private val KEY_THEME = stringPreferencesKey("board_theme")
         private val KEY_COORDS = booleanPreferencesKey("show_coordinates")

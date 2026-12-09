@@ -228,6 +228,7 @@ fun ShadowChessRoot(controller: ShadowChessController) {
                             },
                             onRequestOverlayPermission = ::requestOverlayPermissionFlow,
                             onOpenPracticeBoard = { selectedTab = MainTab.BOARD },
+                            onSelectMyColor = controller::selectMyColor,
                             onDepthChanged = controller::updateSearchDepth,
                             onThemeSelected = controller::updateBoardTheme,
                             onShowCoordinatesChanged = controller::updateShowCoordinates,
@@ -238,12 +239,12 @@ fun ShadowChessRoot(controller: ShadowChessController) {
 
                         MainTab.BOARD -> BoardScreen(
                             uiState = uiState,
+                            canInteractSquare = controller::canInteractPieceAt,
                             onSquareTap = controller::onSquareTapped,
                             onPieceDrop = controller::onPieceDropped,
                             onSelectPromotion = controller::selectPromotion,
                             onCancelPromotion = controller::cancelPromotion,
-                            onPlayBestMove = { controller.playSuggestedBestMove() },
-                            onFlip = controller::flipBoard,
+                            onSelectMyColor = controller::selectMyColor,
                             onUndo = controller::undoMove,
                             onReset = controller::resetBoard,
                             onRetryEngine = controller::retryEngine,

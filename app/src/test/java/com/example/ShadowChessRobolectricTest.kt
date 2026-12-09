@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.example.chess.ChessPosition
 import com.example.chess.ChessRules
+import com.example.chess.PieceColor
 import com.example.chess.Square
 import com.example.data.SettingsRepository
 import com.example.engine.ChessEngineClient
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -67,7 +69,7 @@ private class FakeEngineClient : ChessEngineClient {
     }
 
     override fun stopAnalysis() {}
-    override fun newGame() {}
+    override fun newGame() { _analysis.value = null }
     override fun retryInitialization() {}
     override fun release() {}
 }
@@ -90,36 +92,40 @@ class ShadowChessRobolectricTest {
     }
 
     @Test
-    fun controllerAcceptsLegalMovesRejectsIllegalMovesAndPlaysSuggestedMove() {
+    fun controllerEnforcesOpponentOnlyMovesAndLockedOrientation() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val engine = FakeEngineClient()
         val controller = ShadowChessController(engine, SettingsRepository(context), scope)
 
-        // Tap e2 then e4 (legal)
-        controller.onSquareTapped(Square.fromAlgebraic("e2")!!)
-        controller.onSquareTapped(Square.fromAlgebraic("e4")!!)
+        // Default White: user cannot tap or move White pieces, only Black opponent pieces
+        assertFalse(controller.uiState.value.game.isBoardFlipped)
+        assertFalse(controller.canInteractPieceAt(Square.fromAlgebraic("e2")!!))
+        assertTrue(controller.canInteractPieceAt(Square.fromAlgebraic("e7")!!))
+
+        // Enter opponent (Black) reply e7 -> e5
+        controller.onSquareTapped(Square.fromAlgebraic("e7")!!)
+        controller.onSquareTapped(Square.fromAlgebraic("e5")!!)
+        assertEquals(2, controller.uiState.value.game.moveHistory.size)
+        assertFalse(controller.uiState.value.game.isBoardFlipped)
+
+        // Switch to Black: locks Black at bottom, waits for White's move
+        controller.selectMyColor(PieceColor.BLACK)
+        assertTrue(controller.uiState.value.game.isBoardFlipped)
+        assertEquals(0, controller.uiState.value.game.moveHistory.size)
+        assertTrue(controller.canInteractPieceAt(Square.fromAlgebraic("e2")!!))
+
+        controller.onPieceDropped(Square.fromAlgebraic("e2")!!, Square.fromAlgebraic("e4")!!)
         assertEquals(1, controller.uiState.value.game.moveHistory.size)
         assertEquals("e4", controller.uiState.value.game.moveHistory[0].san)
+        assertTrue(controller.uiState.value.game.isBoardFlipped)
 
-        // Attempt illegal move e7 -> e4
-        controller.onPieceDropped(Square.fromAlgebraic("e7")!!, Square.fromAlgebraic("e4")!!)
-        assertEquals(1, controller.uiState.value.game.moveHistory.size)
-
-        // Play Stockfish suggested move
-        val played = controller.playSuggestedBestMove()
-        assertTrue(played)
-        assertEquals(2, controller.uiState.value.game.moveHistory.size)
-
-        // Undo and reset
-        controller.undoMove()
-        assertEquals(1, controller.uiState.value.game.moveHistory.size)
         controller.resetBoard()
         assertEquals(0, controller.uiState.value.game.moveHistory.size)
     }
 
     @Test
-    fun overlayCanMinimizeRestoreAndClose() {
+    fun overlayCanMinimizeRestoreCloseAndSwitchColor() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val controller = ShadowChessController(FakeEngineClient(), SettingsRepository(context), scope)
@@ -135,12 +141,12 @@ class ShadowChessRobolectricTest {
                     uiState = state,
                     isMinimized = minimized,
                     panelWidthDp = 320,
+                    canInteractSquare = controller::canInteractPieceAt,
                     onSquareTap = controller::onSquareTapped,
                     onPieceDrop = controller::onPieceDropped,
                     onSelectPromotion = controller::selectPromotion,
                     onCancelPromotion = controller::cancelPromotion,
-                    onPlayBestMove = { controller.playSuggestedBestMove() },
-                    onFlip = controller::flipBoard,
+                    onSelectMyColor = controller::selectMyColor,
                     onUndo = controller::undoMove,
                     onReset = controller::resetBoard,
                     onRetryEngine = controller::retryEngine,
@@ -160,6 +166,10 @@ class ShadowChessRobolectricTest {
         composeRule.onNodeWithTag("expanded_floating_panel").assertIsDisplayed()
         composeRule.onNodeWithTag("overlay_drag_handle").assertIsDisplayed()
         composeRule.onNodeWithTag("overlay_resize_handle").assertIsDisplayed()
+        composeRule.onNodeWithTag("overlay_color_white").assertIsDisplayed()
+        composeRule.onNodeWithTag("overlay_color_black").assertIsDisplayed()
+        composeRule.onNodeWithTag("flip_board_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("play_best_move_button").assertDoesNotExist()
 
         composeRule.onNodeWithTag("overlay_size_S").performClick()
         assertTrue(widthPresetCalled > 0f)
@@ -174,7 +184,7 @@ class ShadowChessRobolectricTest {
     }
 
     @Test
-    fun homeScreenDisplaysKeyControls() {
+    fun homeScreenDisplaysColorChoiceAndKeyControls() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val controller = ShadowChessController(FakeEngineClient(), SettingsRepository(context), scope)
@@ -185,9 +195,16 @@ class ShadowChessRobolectricTest {
 
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Shadow Chess").assertIsDisplayed()
+        composeRule.onNodeWithTag("color_selection_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("select_color_white").assertIsDisplayed()
+        composeRule.onNodeWithTag("select_color_black").assertIsDisplayed()
         composeRule.onNodeWithTag("start_floating_board_button").assertIsDisplayed()
         composeRule.onNodeWithTag("home_engine_status_card").assertIsDisplayed()
         composeRule.onNodeWithTag("overlay_permission_card").assertIsDisplayed()
         composeRule.onNodeWithTag("search_depth_slider").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("select_color_black").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("My color: Black (bottom) • Opponent: White (top)").assertIsDisplayed()
     }
 }

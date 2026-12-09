@@ -10,9 +10,11 @@ A native Kotlin + Jetpack Compose Android chess assistant featuring a draggable,
   - Minimize to a compact floating pill showing the current best move and evaluation, or tap to restore.
 - **Local Offline Stockfish 19 Engine**: Bundled directly inside `app/src/main/assets/stockfish/` (`stockfish-19-lite-single.js` + `stockfish-19-lite-single.wasm`) — zero CDN or internet connection needed.
   - Speaks standard UCI (`uci`, `isready`, `ucinewgame`, `position fen`, `go depth`).
-  - Displays best move, evaluation (`+0.42`, `M+3`), principal variation (PV), and a best-move arrow directly on the board.
-  - One-tap **Play Best** button executes Stockfish's recommended move.
-- **Full FIDE Chess Rules**: Tap-to-move and drag-and-drop, legal move indicators, castling, en passant, pawn promotion dialog, check/checkmate/stalemate/draw detection, move history in algebraic notation (SAN), captured pieces, board flip, undo, and reset.
+  - Displays your recommended best move (`Play: ...`), evaluation (`+0.42`, `M+3`), principal variation (PV), and a best-move arrow directly on the board.
+- **Opponent-Only Assistant Workflow & Locked Orientation**:
+  - Choose **My color** (**White** or **Black**) — your color always stays anchored at the bottom and your opponent at the top without ever auto-flipping.
+  - Enter **only your opponent's moves** by tapping or dragging their pieces; Stockfish calculates your best reply without prematurely moving your pieces inside the app.
+  - Full FIDE chess rules (castling, en passant, promotion, check/checkmate/stalemate/draw), move history in algebraic notation (SAN), captured pieces, paired undo, and reset.
 
 ---
 

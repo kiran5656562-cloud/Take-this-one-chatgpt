@@ -1,8 +1,8 @@
 package com.example.ui.components
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,11 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.SwapVert
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -36,7 +31,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +54,7 @@ import com.example.ui.theme.MonoFontFamily
 
 @Composable
 fun TurnAndStatusBar(
+    myColor: PieceColor,
     turn: PieceColor,
     gameStatus: GameStatus,
     capturedByWhite: List<ChessPiece>,
@@ -68,27 +63,29 @@ fun TurnAndStatusBar(
     compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val isMyTurn = turn == myColor
+    val sideLabel = if (turn == PieceColor.WHITE) "White" else "Black"
+    val mySideName = if (myColor == PieceColor.WHITE) "White" else "Black"
+    val oppSideName = if (myColor == PieceColor.WHITE) "Black" else "White"
+
     val turnText = when (gameStatus) {
-        GameStatus.CHECKMATE -> if (turn == PieceColor.WHITE) "Black wins (Mate)" else "White wins (Mate)"
+        GameStatus.CHECKMATE -> if (turn == myColor) "Checkmate — $oppSideName wins" else "Checkmate — $mySideName wins"
         GameStatus.STALEMATE -> "Draw (Stalemate)"
         GameStatus.DRAW_FIFTY_MOVE -> "Draw (50-move)"
         GameStatus.DRAW_INSUFFICIENT_MATERIAL -> "Draw (Insufficient)"
         GameStatus.DRAW_THREEFOLD -> "Draw (Threefold)"
-        GameStatus.CHECK -> if (turn == PieceColor.WHITE) "White in Check" else "Black in Check"
-        GameStatus.ONGOING -> if (turn == PieceColor.WHITE) "White to move" else "Black to move"
+        GameStatus.CHECK -> if (isMyTurn) "You ($sideLabel) in Check" else "Opponent ($sideLabel) in Check"
+        GameStatus.ONGOING -> if (isMyTurn) "Your turn ($sideLabel)" else "Enter opponent ($sideLabel)"
     }
 
-    val badgeColor by animateColorAsState(
-        targetValue = when (gameStatus) {
-            GameStatus.CHECK, GameStatus.CHECKMATE -> MaterialTheme.colorScheme.error
-            GameStatus.STALEMATE,
-            GameStatus.DRAW_FIFTY_MOVE,
-            GameStatus.DRAW_INSUFFICIENT_MATERIAL,
-            GameStatus.DRAW_THREEFOLD -> MaterialTheme.colorScheme.secondary
-            GameStatus.ONGOING -> MaterialTheme.colorScheme.primary
-        },
-        label = "turn_badge_color"
-    )
+    val badgeColor = when (gameStatus) {
+        GameStatus.CHECK, GameStatus.CHECKMATE -> MaterialTheme.colorScheme.error
+        GameStatus.STALEMATE,
+        GameStatus.DRAW_FIFTY_MOVE,
+        GameStatus.DRAW_INSUFFICIENT_MATERIAL,
+        GameStatus.DRAW_THREEFOLD -> MaterialTheme.colorScheme.secondary
+        GameStatus.ONGOING -> if (isMyTurn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+    }
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
@@ -98,7 +95,8 @@ fun TurnAndStatusBar(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
             ) {
                 Box(
                     modifier = Modifier
@@ -117,18 +115,35 @@ fun TurnAndStatusBar(
                 )
             }
 
-            if (materialAdvantageWhite != 0) {
-                val advText = if (materialAdvantageWhite > 0) "+$materialAdvantageWhite W" else "+${-materialAdvantageWhite} B"
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Surface(
                     color = CharcoalElevated,
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Text(
-                        text = advText,
+                        text = "You: $mySideName",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary,
+                        color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
+                }
+
+                if (materialAdvantageWhite != 0) {
+                    val advText = if (materialAdvantageWhite > 0) "+$materialAdvantageWhite W" else "+${-materialAdvantageWhite} B"
+                    Surface(
+                        color = CharcoalElevated,
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(
+                            text = advText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
                 }
             }
         }
@@ -170,17 +185,19 @@ private fun CapturedRow(
 
 @Composable
 fun EngineAnalysisCard(
+    myColor: PieceColor,
+    turn: PieceColor,
     engineStatus: EngineStatus,
     analysis: EngineAnalysis?,
     currentFen: String,
     searchDepth: Int,
-    canPlayBestMove: Boolean,
+    hintMessage: String? = null,
     compact: Boolean = false,
-    onPlayBestMove: () -> Unit,
     onRetryEngine: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val activeAnalysis = analysis?.takeIf { it.fen == currentFen }
+    val waitingForOpponentFirstMove = turn != myColor
 
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -259,112 +276,124 @@ fun EngineAnalysisCard(
             is EngineStatus.Ready,
             is EngineStatus.Analyzing -> {
                 val isAnalyzing = engineStatus is EngineStatus.Analyzing
+                val oppLabel = if (myColor == PieceColor.WHITE) "Black" else "White"
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = if (compact) 10.dp else 12.dp, vertical = if (compact) 8.dp else 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .padding(
+                            horizontal = if (compact) 10.dp else 12.dp,
+                            vertical = if (compact) 8.dp else 10.dp
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
+                    if (waitingForOpponentFirstMove) {
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer
-                            ) {
-                                Text(
-                                    text = activeAnalysis?.scoreText ?: "—",
-                                    fontFamily = MonoFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = if (compact) 13.sp else 15.sp,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                                        .testTag("engine_eval_text")
-                                )
-                            }
-
                             Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Bolt,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.secondary,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = if (activeAnalysis != null) {
-                                            "Best: ${activeAnalysis.bestMoveSan}"
-                                        } else {
-                                            "Analyzing position..."
-                                        },
-                                        style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.testTag("engine_best_move_text")
-                                    )
-                                }
                                 Text(
-                                    text = if (isAnalyzing) {
-                                        "Depth ${activeAnalysis?.depth ?: 0}/$searchDepth • calculating"
-                                    } else {
-                                        "Depth ${activeAnalysis?.depth ?: searchDepth} • Stockfish 19"
-                                    },
+                                    text = "Enter opponent's ($oppLabel) move",
+                                    style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.testTag("engine_best_move_text")
+                                )
+                                Text(
+                                    text = "Stockfish 19 ready • tap or drag an opponent piece",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
-
-                        Button(
-                            onClick = onPlayBestMove,
-                            enabled = canPlayBestMove && activeAnalysis != null,
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            ),
-                            contentPadding = if (compact) {
-                                androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                            } else {
-                                androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-                            },
-                            modifier = Modifier.testTag("play_best_move_button")
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.PlayArrow,
-                                contentDescription = stringResource(R.string.cd_play_best_move),
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer
+                                ) {
+                                    Text(
+                                        text = activeAnalysis?.scoreText ?: "—",
+                                        fontFamily = MonoFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = if (compact) 13.sp else 15.sp,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                            .testTag("engine_eval_text")
+                                    )
+                                }
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Bolt,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.secondary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = if (activeAnalysis != null) {
+                                                "Play: ${activeAnalysis.bestMoveSan}"
+                                            } else {
+                                                "Calculating best move..."
+                                            },
+                                            style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.testTag("engine_best_move_text")
+                                        )
+                                    }
+                                    Text(
+                                        text = if (isAnalyzing) {
+                                            "Depth ${activeAnalysis?.depth ?: 0}/$searchDepth • calculating"
+                                        } else if (activeAnalysis != null) {
+                                            "Depth ${activeAnalysis.depth} • then enter $oppLabel's reply"
+                                        } else {
+                                            "Depth $searchDepth • Stockfish 19"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+
+                        if (activeAnalysis != null && activeAnalysis.pvSan.isNotEmpty()) {
                             Text(
-                                text = if (compact) "Play" else "Play Best",
-                                style = MaterialTheme.typography.labelLarge
+                                text = "PV: ${activeAnalysis.pvSan.joinToString(" ")}",
+                                fontFamily = MonoFontFamily,
+                                fontSize = if (compact) 11.sp else 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("engine_pv_text")
                             )
                         }
                     }
 
-                    if (activeAnalysis != null && activeAnalysis.pvSan.isNotEmpty()) {
+                    if (!hintMessage.isNullOrBlank()) {
                         Text(
-                            text = "PV: ${activeAnalysis.pvSan.joinToString(" ")}",
-                            fontFamily = MonoFontFamily,
-                            fontSize = if (compact) 11.sp else 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = hintMessage,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("engine_pv_text")
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -402,7 +431,7 @@ fun MoveHistoryStrip(
         ) {
             if (history.isEmpty()) {
                 Text(
-                    text = "No moves yet — tap or drag pieces to begin",
+                    text = "Enter opponent's move on the board to update",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -425,8 +454,9 @@ fun MoveHistoryStrip(
 
 @Composable
 fun BoardControlsRow(
+    myColor: PieceColor,
     canUndo: Boolean,
-    onFlip: () -> Unit,
+    onSelectMyColor: (PieceColor) -> Unit,
     onUndo: () -> Unit,
     onReset: () -> Unit,
     compact: Boolean = false,
@@ -438,23 +468,10 @@ fun BoardControlsRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalIconButton(
-                onClick = onFlip,
-                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = CharcoalElevated,
-                    contentColor = MaterialTheme.colorScheme.onSurface
-                ),
-                modifier = Modifier
-                    .size(btnSize)
-                    .testTag("flip_board_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.SwapVert,
-                    contentDescription = stringResource(R.string.cd_flip_board)
-                )
-            }
-
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             FilledTonalIconButton(
                 onClick = onUndo,
                 enabled = canUndo,
@@ -486,6 +503,35 @@ fun BoardControlsRow(
                     imageVector = Icons.Default.Refresh,
                     contentDescription = stringResource(R.string.cd_reset_board)
                 )
+            }
+
+            // Locked side selector pill (W / B) — resets game and pins chosen side at bottom
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(CharcoalElevated)
+                    .padding(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                listOf(PieceColor.WHITE to "W", PieceColor.BLACK to "B").forEach { (color, short) ->
+                    val selected = myColor == color
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
+                            .clickable { if (!selected) onSelectMyColor(color) }
+                            .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = if (compact) 6.dp else 10.dp)
+                            .testTag("overlay_color_${color.name.lowercase()}"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = short,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
         }
 
