@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.example.chess.ChessPosition
 import com.example.chess.ChessRules
@@ -44,11 +45,13 @@ private class FakeEngineClient : ChessEngineClient {
 
     var lastAnalyzedFen: String? = null
     var lastDepth: Int = 0
+    var lastMultiPv: Int = 1
 
-    override fun analyzePosition(position: ChessPosition, depth: Int) {
+    override fun analyzePosition(position: ChessPosition, depth: Int, multiPv: Int) {
         val fen = ChessRules.toFen(position)
         lastAnalyzedFen = fen
         lastDepth = depth
+        lastMultiPv = multiPv
         val legal = ChessRules.legalMoves(position)
         val firstMove = legal.firstOrNull()
         if (firstMove != null) {
@@ -184,7 +187,7 @@ class ShadowChessRobolectricTest {
     }
 
     @Test
-    fun homeScreenDisplaysColorChoiceAndKeyControls() {
+    fun homeScreenDisplaysColorChoiceAndFeatureSettingsControls() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val controller = ShadowChessController(FakeEngineClient(), SettingsRepository(context), scope)
@@ -206,5 +209,9 @@ class ShadowChessRobolectricTest {
         composeRule.onNodeWithTag("select_color_black").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("My color: Black (bottom) • Opponent: White (top)").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("analysis_features_settings_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("switch_top3_moves").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("switch_save_slots").performScrollTo().assertIsDisplayed()
     }
 }

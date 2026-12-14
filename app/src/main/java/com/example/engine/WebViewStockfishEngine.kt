@@ -36,7 +36,9 @@ class WebViewStockfishEngine(
     private data class SearchRequest(
         val position: ChessPosition,
         val fen: String,
-        val depth: Int
+        val depth: Int,
+        val multiPv: Int,
+        val legalMoveCount: Int
     )
 
     private val appContext = context.applicationContext
@@ -55,14 +57,16 @@ class WebViewStockfishEngine(
     private var isDisposed = false
     private var isSearching = false
     private var stopSentForActiveSearch = false
+    private var configuredMultiPv: Int = 1
 
     private var activeRequest: SearchRequest? = null
     private var activeGeneration: Long = 0L
     private var latestInfoForActiveSearch: EngineAnalysis? = null
+    private val candidatesByDepth = mutableMapOf<Int, MutableMap<Int, CandidateMove>>()
     private var lastInfoEmitUptimeMs: Long = 0L
 
     private var pendingRequest: SearchRequest? = null
-    private var lastCompletedKey: Pair<String, Int>? = null
+    private var lastCompletedKey: Triple<String, Int, Int>? = null
 
     private var initTimeoutJob: Job? = null
     private var stopWatchdogJob: Job? = null
@@ -80,8 +84,10 @@ class WebViewStockfishEngine(
                 isEngineReady = false
                 isSearching = false
                 stopSentForActiveSearch = false
+                configuredMultiPv = 1
                 activeRequest = null
                 latestInfoForActiveSearch = null
+                candidatesByDepth.clear()
                 lastCompletedKey = null
                 _status.value = EngineStatus.Initializing
                 startInitTimeout()
@@ -179,8 +185,9 @@ class WebViewStockfishEngine(
         }
     }
 
-    override fun analyzePosition(position: ChessPosition, depth: Int) {
+    override fun analyzePosition(position: ChessPosition, depth: Int, multiPv: Int) {
         val clampedDepth = depth.coerceIn(4, 20)
+        val requestedMultiPv = multiPv.coerceIn(1, 3)
         scope.launch(engineDispatcher) {
             if (isDisposed) return@launch
             val legal = ChessRules.legalMoves(position)
@@ -189,13 +196,15 @@ class WebViewStockfishEngine(
                 return@launch
             }
 
+            val effectiveMultiPv = requestedMultiPv.coerceAtMost(legal.size.coerceAtLeast(1))
             val fen = ChessRules.toFen(position)
-            val key = fen to clampedDepth
+            val key = Triple(fen, clampedDepth, effectiveMultiPv)
 
-            // Skip duplicate search if already analyzing or already finished for exact same FEN & depth
+            // Skip duplicate search if already analyzing or already finished for exact same FEN, depth & MultiPV
             val currentActive = activeRequest
             if (isSearching && !stopSentForActiveSearch && currentActive != null &&
-                currentActive.fen == fen && currentActive.depth == clampedDepth
+                currentActive.fen == fen && currentActive.depth == clampedDepth &&
+                currentActive.multiPv == effectiveMultiPv
             ) {
                 return@launch
             }
@@ -206,7 +215,13 @@ class WebViewStockfishEngine(
                 return@launch
             }
 
-            pendingRequest = SearchRequest(position = position, fen = fen, depth = clampedDepth)
+            pendingRequest = SearchRequest(
+                position = position,
+                fen = fen,
+                depth = clampedDepth,
+                multiPv = effectiveMultiPv,
+                legalMoveCount = legal.size
+            )
             if (_analysis.value?.fen != fen) {
                 _analysis.value = null
             }
@@ -241,6 +256,7 @@ class WebViewStockfishEngine(
             pendingRequest = null
             lastCompletedKey = null
             latestInfoForActiveSearch = null
+            candidatesByDepth.clear()
             activeGeneration++
             _analysis.value = null
             if (isEngineReady) {
@@ -272,6 +288,7 @@ class WebViewStockfishEngine(
         activeGeneration++
         if (clearAnalysis) {
             latestInfoForActiveSearch = null
+            candidatesByDepth.clear()
             lastCompletedKey = null
             _analysis.value = null
         }
@@ -324,11 +341,16 @@ class WebViewStockfishEngine(
         activeGeneration++
         activeRequest = req
         latestInfoForActiveSearch = null
+        candidatesByDepth.clear()
         lastInfoEmitUptimeMs = 0L
         isSearching = true
         stopSentForActiveSearch = false
         _status.value = EngineStatus.Analyzing(engineName, req.depth)
 
+        if (configuredMultiPv != req.multiPv) {
+            configuredMultiPv = req.multiPv
+            sendCommand("setoption name MultiPV value ${req.multiPv}")
+        }
         sendCommand("position fen ${req.fen}")
         sendCommand("go depth ${req.depth}")
     }
@@ -348,6 +370,7 @@ class WebViewStockfishEngine(
                 engineName = event.name
             }
             is UciEvent.UciOk -> {
+                configuredMultiPv = 1
                 sendCommand("setoption name MultiPV value 1")
                 sendCommand("isready")
             }
@@ -363,13 +386,9 @@ class WebViewStockfishEngine(
             }
             is UciEvent.Info -> {
                 val req = activeRequest ?: return
-                if (stopSentForActiveSearch) return
+                if (stopSentForActiveSearch || event.multipv > req.multiPv) return
                 val firstUci = event.pvUci.firstOrNull() ?: return
                 if (ChessRules.parseUciMove(req.position, firstUci) == null) return
-
-                val now = SystemClock.uptimeMillis()
-                val shouldEmit = event.depth >= req.depth ||
-                    (event.depth >= 4 && now - lastInfoEmitUptimeMs >= INFO_EMIT_INTERVAL_MS)
 
                 val (scoreText, cpWhite, mateWhite) = UciParser.formatScoreForWhite(
                     cpSideToMove = event.cpScoreSideToMove,
@@ -377,40 +396,84 @@ class WebViewStockfishEngine(
                     sideToMove = req.position.turn
                 )
 
-                if (!shouldEmit) {
-                    // Cache lightweight summary without running full PV-to-SAN conversion on every early ply
-                    latestInfoForActiveSearch = EngineAnalysis(
-                        fen = req.fen,
-                        depth = event.depth,
-                        bestMoveUci = firstUci,
-                        bestMoveSan = latestInfoForActiveSearch?.takeIf { it.bestMoveUci == firstUci }?.bestMoveSan
-                            ?: UciParser.formatSingleMoveSan(req.position, firstUci),
-                        scoreText = scoreText,
-                        cpScoreWhite = cpWhite,
-                        mateInMovesWhite = mateWhite,
-                        pvUci = event.pvUci,
-                        pvSan = emptyList(),
-                        nodes = event.nodes,
-                        nps = event.nps,
-                        isComplete = false
-                    )
-                    return
+                val depthMap = candidatesByDepth.getOrPut(event.depth) { mutableMapOf() }
+                val existingMoveSan = depthMap[event.multipv]?.takeIf { it.moveUci == firstUci }?.moveSan
+                    ?: UciParser.formatSingleMoveSan(req.position, firstUci)
+
+                val expectedCandidates = req.multiPv.coerceAtMost(req.legalMoveCount)
+                val allRanksArrivedAtDepth = depthMap.size + (if (depthMap.containsKey(event.multipv)) 0 else 1) >= expectedCandidates
+                val now = SystemClock.uptimeMillis()
+                val shouldEmit = (event.depth >= req.depth && allRanksArrivedAtDepth) ||
+                    (event.depth >= 4 && allRanksArrivedAtDepth && now - lastInfoEmitUptimeMs >= INFO_EMIT_INTERVAL_MS)
+
+                val pvSan = if (shouldEmit && event.multipv == 1) {
+                    ChessRules.pvToSan(req.position, event.pvUci, maxMoves = 6)
+                } else {
+                    emptyList()
                 }
 
-                lastInfoEmitUptimeMs = now
-                val pvSan = ChessRules.pvToSan(req.position, event.pvUci, maxMoves = 6)
-                val bestSan = pvSan.firstOrNull() ?: UciParser.formatSingleMoveSan(req.position, firstUci)
-
-                val update = EngineAnalysis(
-                    fen = req.fen,
-                    depth = event.depth,
-                    bestMoveUci = firstUci,
-                    bestMoveSan = bestSan,
+                depthMap[event.multipv] = CandidateMove(
+                    rank = event.multipv,
+                    moveUci = firstUci,
+                    moveSan = existingMoveSan,
                     scoreText = scoreText,
                     cpScoreWhite = cpWhite,
                     mateInMovesWhite = mateWhite,
                     pvUci = event.pvUci,
                     pvSan = pvSan,
+                    depth = event.depth
+                )
+
+                // Prune older depth buckets beyond last 2 depths to avoid unbounded growth
+                if (candidatesByDepth.size > 3) {
+                    val minKeep = event.depth - 2
+                    candidatesByDepth.keys.filter { it < minKeep }.forEach { candidatesByDepth.remove(it) }
+                }
+
+                if (event.multipv == 1) {
+                    val bestSan = pvSan.firstOrNull() ?: existingMoveSan
+                    latestInfoForActiveSearch = EngineAnalysis(
+                        fen = req.fen,
+                        depth = event.depth,
+                        bestMoveUci = firstUci,
+                        bestMoveSan = bestSan,
+                        scoreText = scoreText,
+                        cpScoreWhite = cpWhite,
+                        mateInMovesWhite = mateWhite,
+                        pvUci = event.pvUci,
+                        pvSan = pvSan,
+                        nodes = event.nodes,
+                        nps = event.nps,
+                        isComplete = false
+                    )
+                }
+
+                if (!shouldEmit) return
+
+                val primary = depthMap[1] ?: return
+                lastInfoEmitUptimeMs = now
+                val primaryPvSan = if (primary.pvSan.isNotEmpty()) {
+                    primary.pvSan
+                } else {
+                    ChessRules.pvToSan(req.position, primary.pvUci, maxMoves = 6)
+                }
+                val orderedCandidates = if (req.multiPv > 1) {
+                    (1..expectedCandidates).mapNotNull { rank -> depthMap[rank] }
+                } else {
+                    emptyList()
+                }
+
+                val update = EngineAnalysis(
+                    fen = req.fen,
+                    depth = event.depth,
+                    bestMoveUci = primary.moveUci,
+                    bestMoveSan = primaryPvSan.firstOrNull() ?: primary.moveSan,
+                    scoreText = primary.scoreText,
+                    cpScoreWhite = primary.cpScoreWhite,
+                    mateInMovesWhite = primary.mateInMovesWhite,
+                    pvUci = primary.pvUci,
+                    pvSan = primaryPvSan,
+                    candidateMoves = orderedCandidates,
                     nodes = event.nodes,
                     nps = event.nps,
                     isComplete = false
@@ -434,35 +497,54 @@ class WebViewStockfishEngine(
                     return
                 }
 
+                val expectedCandidates = req.multiPv.coerceAtMost(req.legalMoveCount)
+                val bestBucketDepth = candidatesByDepth.keys.sortedDescending().firstOrNull { d ->
+                    val bucket = candidatesByDepth[d]
+                    bucket != null && bucket[1]?.moveUci == event.moveUci
+                } ?: candidatesByDepth.keys.maxOrNull()
+                val bucket = bestBucketDepth?.let { candidatesByDepth[it] }
+
                 val prev = latestInfoForActiveSearch
-                val bestSan = if (prev != null && prev.bestMoveUci == event.moveUci) {
-                    prev.bestMoveSan
+                val bestSan = bucket?.get(1)?.moveSan
+                    ?: prev?.takeIf { it.bestMoveUci == event.moveUci }?.bestMoveSan
+                    ?: UciParser.formatSingleMoveSan(req.position, event.moveUci)
+                val pvUci = bucket?.get(1)?.pvUci?.takeIf { it.isNotEmpty() }
+                    ?: prev?.takeIf { it.bestMoveUci == event.moveUci && it.pvUci.isNotEmpty() }?.pvUci
+                    ?: listOf(event.moveUci)
+                val pvSan = prev?.takeIf { it.bestMoveUci == event.moveUci && it.pvSan.isNotEmpty() }?.pvSan
+                    ?: ChessRules.pvToSan(req.position, pvUci, maxMoves = 6).ifEmpty { listOf(bestSan) }
+
+                val finalCandidates = if (req.multiPv > 1 && bucket != null) {
+                    (1..expectedCandidates).mapNotNull { rank ->
+                        val cand = bucket[rank]
+                        if (rank == 1 && cand != null) {
+                            cand.copy(
+                                moveUci = event.moveUci,
+                                moveSan = bestSan,
+                                pvUci = pvUci,
+                                pvSan = pvSan
+                            )
+                        } else {
+                            cand
+                        }
+                    }
                 } else {
-                    UciParser.formatSingleMoveSan(req.position, event.moveUci)
-                }
-                val pvUci = if (prev != null && prev.bestMoveUci == event.moveUci && prev.pvUci.isNotEmpty()) {
-                    prev.pvUci
-                } else {
-                    listOf(event.moveUci)
-                }
-                val pvSan = if (prev != null && prev.bestMoveUci == event.moveUci && prev.pvSan.isNotEmpty()) {
-                    prev.pvSan
-                } else {
-                    ChessRules.pvToSan(req.position, pvUci, maxMoves = 6).ifEmpty { listOf(bestSan) }
+                    emptyList()
                 }
 
-                lastCompletedKey = req.fen to req.depth
+                lastCompletedKey = Triple(req.fen, req.depth, req.multiPv)
                 _analysis.value = EngineAnalysis(
                     fen = req.fen,
-                    depth = prev?.depth ?: req.depth,
+                    depth = bestBucketDepth ?: prev?.depth ?: req.depth,
                     bestMoveUci = event.moveUci,
                     bestMoveSan = bestSan,
                     ponderUci = event.ponderUci,
-                    scoreText = prev?.scoreText ?: "0.00",
-                    cpScoreWhite = prev?.cpScoreWhite,
-                    mateInMovesWhite = prev?.mateInMovesWhite,
+                    scoreText = bucket?.get(1)?.scoreText ?: prev?.scoreText ?: "0.00",
+                    cpScoreWhite = bucket?.get(1)?.cpScoreWhite ?: prev?.cpScoreWhite,
+                    mateInMovesWhite = bucket?.get(1)?.mateInMovesWhite ?: prev?.mateInMovesWhite,
                     pvUci = pvUci,
                     pvSan = pvSan,
+                    candidateMoves = finalCandidates,
                     nodes = prev?.nodes ?: 0L,
                     nps = prev?.nps ?: 0L,
                     isComplete = true

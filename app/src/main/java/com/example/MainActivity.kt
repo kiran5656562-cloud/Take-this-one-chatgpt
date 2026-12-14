@@ -235,6 +235,25 @@ fun ShadowChessRoot(controller: ShadowChessController) {
                             onThemeSelected = controller::updateBoardTheme,
                             onShowCoordinatesChanged = controller::updateShowCoordinates,
                             onShowBestMoveArrowChanged = controller::updateShowBestMoveArrow,
+                            onToggleTop3Moves = controller::updateEnableTop3Moves,
+                            onToggleOpeningDetector = controller::updateEnableOpeningDetector,
+                            onToggleThreatDetection = controller::updateEnableThreatDetection,
+                            onToggleBlunderDetection = controller::updateEnableBlunderDetection,
+                            onSelectBlunderSensitivity = controller::updateBlunderSensitivity,
+                            onToggleMoveExplanations = controller::updateEnableMoveExplanations,
+                            onToggleCapturedAdvantagePanel = controller::updateEnableCapturedAdvantagePanel,
+                            onToggleAccuracyComparison = controller::updateEnableAccuracyComparison,
+                            onToggleFenImportExport = controller::updateEnableFenImportExport,
+                            onToggleGameSaveSlots = controller::updateEnableGameSaveSlots,
+                            onImportFen = controller::importFen,
+                            onSaveGame = controller::saveCurrentGame,
+                            onLoadGame = { slotId ->
+                                val loaded = controller.loadSavedGame(slotId)
+                                if (loaded) selectedTab = MainTab.BOARD
+                                loaded
+                            },
+                            onRenameGame = controller::renameSavedGame,
+                            onDeleteGame = controller::deleteSavedGame,
                             onRetryEngine = controller::retryEngine,
                             onAnalyzeNow = controller::analyzeNow
                         )
@@ -250,7 +269,12 @@ fun ShadowChessRoot(controller: ShadowChessController) {
                             onUndo = controller::undoMove,
                             onReset = controller::resetBoard,
                             onRetryEngine = controller::retryEngine,
-                            onLaunchOverlay = ::startOrStopOverlay
+                            onLaunchOverlay = ::startOrStopOverlay,
+                            onImportFen = controller::importFen,
+                            onSaveGame = controller::saveCurrentGame,
+                            onLoadGame = controller::loadSavedGame,
+                            onRenameGame = controller::renameSavedGame,
+                            onDeleteGame = controller::deleteSavedGame
                         )
                     }
                 }

@@ -55,9 +55,11 @@ import com.example.chess.PieceType
 import com.example.chess.Square
 import com.example.engine.EngineStatus
 import com.example.ui.components.BoardControlsRow
+import com.example.ui.components.CapturedAdvantagePanel
 import com.example.ui.components.EngineAnalysisCard
 import com.example.ui.components.InteractiveChessboard
 import com.example.ui.components.MoveHistoryStrip
+import com.example.ui.components.OpeningBadge
 import com.example.ui.components.TurnAndStatusBar
 import com.example.ui.theme.CharcoalCard
 import com.example.ui.theme.CharcoalDeep
@@ -389,11 +391,12 @@ private fun ExpandedFloatingPanel(
                 myColor = uiState.game.myColor,
                 turn = uiState.game.position.turn,
                 gameStatus = uiState.game.gameStatus,
-                capturedByWhite = uiState.game.capturedByWhite,
-                capturedByBlack = uiState.game.capturedByBlack,
-                materialAdvantageWhite = uiState.game.materialAdvantageWhite,
                 compact = true
             )
+
+            if (uiState.settings.enableOpeningDetector) {
+                OpeningBadge(opening = uiState.detectedOpening, compact = true)
+            }
 
             InteractiveChessboard(
                 gameState = uiState.game,
@@ -409,6 +412,15 @@ private fun ExpandedFloatingPanel(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            if (uiState.settings.enableCapturedAdvantagePanel) {
+                CapturedAdvantagePanel(
+                    capturedByWhite = uiState.game.capturedByWhite,
+                    capturedByBlack = uiState.game.capturedByBlack,
+                    materialAdvantageWhite = uiState.game.materialAdvantageWhite,
+                    compact = true
+                )
+            }
+
             EngineAnalysisCard(
                 myColor = uiState.game.myColor,
                 turn = uiState.game.position.turn,
@@ -417,6 +429,14 @@ private fun ExpandedFloatingPanel(
                 currentFen = uiState.game.fen,
                 searchDepth = uiState.settings.searchDepth,
                 hintMessage = uiState.assistantHintMessage,
+                showTop3Moves = uiState.settings.enableTop3Moves,
+                showMoveExplanation = uiState.settings.enableMoveExplanations,
+                moveExplanation = uiState.recommendedMoveExplanation,
+                showThreatDetection = uiState.settings.enableThreatDetection,
+                threats = uiState.detectedThreats,
+                showBlunderDetection = uiState.settings.enableBlunderDetection,
+                showAccuracyComparison = uiState.settings.enableAccuracyComparison,
+                lastMoveAssessment = uiState.lastMoveAssessment,
                 compact = true,
                 onRetryEngine = onRetryEngine
             )

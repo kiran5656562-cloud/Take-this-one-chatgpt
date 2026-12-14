@@ -6,51 +6,137 @@ object ChessRules {
 
     const val INITIAL_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
 
+    sealed interface FenValidationResult {
+        data class Valid(val position: ChessPosition) : FenValidationResult
+        data class Invalid(val reason: String) : FenValidationResult
+    }
+
     fun initialPosition(): ChessPosition = fromFen(INITIAL_FEN)
 
-    fun fromFen(fen: String): ChessPosition {
-        val parts = fen.trim().split(Regex("\\s+"))
-        require(parts.size >= 4) { "Invalid FEN string: $fen" }
+    fun validateAndParseFen(fen: String): FenValidationResult {
+        val trimmed = fen.trim()
+        if (trimmed.isEmpty()) {
+            return FenValidationResult.Invalid("FEN string cannot be empty.")
+        }
+        val parts = trimmed.split(Regex("\\s+"))
+        if (parts.size !in 4..6) {
+            return FenValidationResult.Invalid("FEN must contain 4 to 6 space-separated fields.")
+        }
 
         val board = MutableList<ChessPiece?>(64) { null }
         val ranks = parts[0].split('/')
-        require(ranks.size == 8) { "Invalid FEN board ranks: $fen" }
+        if (ranks.size != 8) {
+            return FenValidationResult.Invalid("Board section must have 8 ranks separated by '/'.")
+        }
 
+        var whiteKings = 0
+        var blackKings = 0
         for (r in 0 until 8) {
             var c = 0
             for (ch in ranks[r]) {
-                if (ch.isDigit()) {
+                if (ch in '1'..'8') {
                     c += ch - '0'
                 } else {
                     val type = PieceType.fromFenChar(ch)
-                        ?: throw IllegalArgumentException("Invalid FEN piece char: $ch")
+                        ?: return FenValidationResult.Invalid("Invalid piece character '$ch' in rank ${8 - r}.")
                     val color = if (ch.isUpperCase()) PieceColor.WHITE else PieceColor.BLACK
-                    if (c in 0..7) {
-                        board[r * 8 + c] = ChessPiece(type, color)
+                    if (type == PieceType.PAWN && (r == 0 || r == 7)) {
+                        return FenValidationResult.Invalid("Pawns cannot be placed on rank 1 or rank 8.")
                     }
+                    if (type == PieceType.KING) {
+                        if (color == PieceColor.WHITE) whiteKings++ else blackKings++
+                    }
+                    if (c >= 8) {
+                        return FenValidationResult.Invalid("Rank ${8 - r} has too many squares.")
+                    }
+                    board[r * 8 + c] = ChessPiece(type, color)
                     c++
                 }
             }
-            require(c == 8) { "Invalid rank width in FEN at rank ${8 - r}" }
+            if (c != 8) {
+                return FenValidationResult.Invalid("Rank ${8 - r} must total 8 squares (found $c).")
+            }
         }
 
-        val turn = if (parts[1] == "b") PieceColor.BLACK else PieceColor.WHITE
-        val castling = parts[2]
-        val enPassant = if (parts[3] == "-") null else Square.fromAlgebraic(parts[3])
-        val halfMove = parts.getOrNull(4)?.toIntOrNull() ?: 0
-        val fullMove = parts.getOrNull(5)?.toIntOrNull() ?: 1
+        if (whiteKings != 1 || blackKings != 1) {
+            return FenValidationResult.Invalid("Position must contain exactly one White king and one Black king.")
+        }
 
-        return ChessPosition(
+        val turn = when (parts[1]) {
+            "w" -> PieceColor.WHITE
+            "b" -> PieceColor.BLACK
+            else -> return FenValidationResult.Invalid("Active color must be 'w' or 'b'.")
+        }
+
+        val castling = parts[2]
+        if (castling != "-" && (castling.any { it !in "KQkq" } || castling.toSet().size != castling.length)) {
+            return FenValidationResult.Invalid("Castling rights must be '-' or a unique subset of 'KQkq'.")
+        }
+
+        val enPassantToken = parts[3]
+        val enPassant = if (enPassantToken == "-") {
+            null
+        } else {
+            val sq = Square.fromAlgebraic(enPassantToken)
+                ?: return FenValidationResult.Invalid("Invalid en passant square '$enPassantToken'.")
+            val expectedRow = if (turn == PieceColor.WHITE) 2 else 5 // rank 6 for white to capture, rank 3 for black
+            if (sq.row != expectedRow) {
+                return FenValidationResult.Invalid("En passant square '$enPassantToken' is invalid for ${turn.name.lowercase()} to move.")
+            }
+            if (board[sq.index] != null) {
+                return FenValidationResult.Invalid("En passant target square '$enPassantToken' must be empty.")
+            }
+            sq
+        }
+
+        val halfMove = if (parts.size >= 5) {
+            parts[4].toIntOrNull()?.takeIf { it >= 0 }
+                ?: return FenValidationResult.Invalid("Halfmove clock must be a non-negative integer.")
+        } else 0
+
+        val fullMove = if (parts.size >= 6) {
+            parts[5].toIntOrNull()?.takeIf { it >= 1 }
+                ?: return FenValidationResult.Invalid("Fullmove number must be >= 1.")
+        } else 1
+
+        // Ensure castling flags only stay enabled if matching king and rook actually stand on home squares
+        val wK = ('K' in castling) &&
+            board[Square(7, 4).index] == ChessPiece(PieceType.KING, PieceColor.WHITE) &&
+            board[Square(7, 7).index] == ChessPiece(PieceType.ROOK, PieceColor.WHITE)
+        val wQ = ('Q' in castling) &&
+            board[Square(7, 4).index] == ChessPiece(PieceType.KING, PieceColor.WHITE) &&
+            board[Square(7, 0).index] == ChessPiece(PieceType.ROOK, PieceColor.WHITE)
+        val bK = ('k' in castling) &&
+            board[Square(0, 4).index] == ChessPiece(PieceType.KING, PieceColor.BLACK) &&
+            board[Square(0, 7).index] == ChessPiece(PieceType.ROOK, PieceColor.BLACK)
+        val bQ = ('q' in castling) &&
+            board[Square(0, 4).index] == ChessPiece(PieceType.KING, PieceColor.BLACK) &&
+            board[Square(0, 0).index] == ChessPiece(PieceType.ROOK, PieceColor.BLACK)
+
+        val position = ChessPosition(
             board = board,
             turn = turn,
-            whiteCastleKing = 'K' in castling,
-            whiteCastleQueen = 'Q' in castling,
-            blackCastleKing = 'k' in castling,
-            blackCastleQueen = 'q' in castling,
+            whiteCastleKing = wK,
+            whiteCastleQueen = wQ,
+            blackCastleKing = bK,
+            blackCastleQueen = bQ,
             enPassantTarget = enPassant,
             halfMoveClock = halfMove,
             fullMoveNumber = fullMove
         )
+
+        if (isInCheck(position, turn.opposite())) {
+            return FenValidationResult.Invalid("Illegal position: side not to move cannot already be in check.")
+        }
+
+        return FenValidationResult.Valid(position)
+    }
+
+    fun fromFen(fen: String): ChessPosition {
+        return when (val result = validateAndParseFen(fen)) {
+            is FenValidationResult.Valid -> result.position
+            is FenValidationResult.Invalid -> throw IllegalArgumentException(result.reason)
+        }
     }
 
     fun toFen(pos: ChessPosition): String {
@@ -59,6 +145,44 @@ object ChessRules {
         sb.append(' ').append(pos.halfMoveClock)
         sb.append(' ').append(pos.fullMoveNumber)
         return sb.toString()
+    }
+
+    fun computeMaterialBalanceWhite(pos: ChessPosition): Int {
+        var diff = 0
+        for (piece in pos.board) {
+            if (piece == null) continue
+            if (piece.color == PieceColor.WHITE) diff += piece.type.materialValue
+            else diff -= piece.type.materialValue
+        }
+        return diff
+    }
+
+    fun computeMissingPiecesFromStandard(
+        pos: ChessPosition,
+        colorToCount: PieceColor
+    ): List<ChessPiece> {
+        val standardCounts = mapOf(
+            PieceType.QUEEN to 1,
+            PieceType.ROOK to 2,
+            PieceType.BISHOP to 2,
+            PieceType.KNIGHT to 2,
+            PieceType.PAWN to 8
+        )
+        val present = mutableMapOf<PieceType, Int>()
+        for (piece in pos.board) {
+            if (piece != null && piece.color == colorToCount && piece.type != PieceType.KING) {
+                present[piece.type] = (present[piece.type] ?: 0) + 1
+            }
+        }
+        val missing = mutableListOf<ChessPiece>()
+        val order = listOf(PieceType.QUEEN, PieceType.ROOK, PieceType.BISHOP, PieceType.KNIGHT, PieceType.PAWN)
+        for (type in order) {
+            val diff = ((standardCounts[type] ?: 0) - (present[type] ?: 0)).coerceAtLeast(0)
+            repeat(diff) {
+                missing += ChessPiece(type, colorToCount)
+            }
+        }
+        return missing
     }
 
     fun legalMoves(pos: ChessPosition): List<ChessMove> {

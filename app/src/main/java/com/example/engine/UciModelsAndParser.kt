@@ -13,6 +13,18 @@ sealed interface EngineStatus {
     data class Error(val message: String) : EngineStatus
 }
 
+data class CandidateMove(
+    val rank: Int,
+    val moveUci: String,
+    val moveSan: String,
+    val scoreText: String,
+    val cpScoreWhite: Int? = null,
+    val mateInMovesWhite: Int? = null,
+    val pvUci: List<String> = emptyList(),
+    val pvSan: List<String> = emptyList(),
+    val depth: Int = 0
+)
+
 data class EngineAnalysis(
     val fen: String,
     val depth: Int,
@@ -24,6 +36,7 @@ data class EngineAnalysis(
     val mateInMovesWhite: Int? = null,
     val pvUci: List<String> = emptyList(),
     val pvSan: List<String> = emptyList(),
+    val candidateMoves: List<CandidateMove> = emptyList(),
     val nodes: Long = 0L,
     val nps: Long = 0L,
     val isComplete: Boolean = false
@@ -36,6 +49,7 @@ sealed interface UciEvent {
     data class Info(
         val depth: Int,
         val selDepth: Int?,
+        val multipv: Int,
         val cpScoreSideToMove: Int?,
         val mateSideToMove: Int?,
         val nodes: Long,
@@ -49,7 +63,7 @@ sealed interface UciEvent {
 interface ChessEngineClient {
     val status: StateFlow<EngineStatus>
     val analysis: StateFlow<EngineAnalysis?>
-    fun analyzePosition(position: ChessPosition, depth: Int)
+    fun analyzePosition(position: ChessPosition, depth: Int, multiPv: Int = 1)
     fun stopAnalysis()
     fun newGame()
     fun retryInitialization()
@@ -136,10 +150,11 @@ object UciParser {
             }
         }
 
-        if (depth <= 0 || multipv != 1 || pvList.isEmpty()) return null
+        if (depth <= 0 || multipv !in 1..3 || pvList.isEmpty()) return null
         return UciEvent.Info(
             depth = depth,
             selDepth = selDepth,
+            multipv = multipv,
             cpScoreSideToMove = cpScore,
             mateSideToMove = mateScore,
             nodes = nodes,

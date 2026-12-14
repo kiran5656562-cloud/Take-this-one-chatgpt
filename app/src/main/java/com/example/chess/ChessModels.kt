@@ -78,6 +78,48 @@ data class ChessMove(
     }
 }
 
+enum class MoveQuality(val label: String) {
+    BEST("Best"),
+    EXCELLENT("Excellent"),
+    GOOD("Good"),
+    INACCURACY("Inaccuracy"),
+    MISTAKE("Mistake"),
+    BLUNDER("Blunder")
+}
+
+data class MoveAssessment(
+    val playedSan: String,
+    val playedUci: String,
+    val expectedBestSan: String?,
+    val expectedBestUci: String?,
+    val evalDiffCp: Int,
+    val cpLoss: Int,
+    val quality: MoveQuality,
+    val isMissedOpportunity: Boolean = false,
+    val summary: String
+)
+
+enum class ThreatSeverity {
+    CRITICAL,
+    HIGH,
+    MEDIUM
+}
+
+data class ChessThreat(
+    val severity: ThreatSeverity,
+    val title: String,
+    val detail: String
+)
+
+data class DetectedOpening(
+    val eco: String,
+    val name: String,
+    val variation: String? = null
+) {
+    val fullTitle: String
+        get() = if (variation.isNullOrBlank()) name else "$name: $variation"
+}
+
 data class MoveRecord(
     val move: ChessMove,
     val san: String,
@@ -85,7 +127,8 @@ data class MoveRecord(
     val fenAfter: String,
     val capturedPiece: ChessPiece?,
     val movedColor: PieceColor,
-    val isAssistantSuggested: Boolean = false
+    val isAssistantSuggested: Boolean = false,
+    val assessment: MoveAssessment? = null
 )
 
 enum class GameStatus {

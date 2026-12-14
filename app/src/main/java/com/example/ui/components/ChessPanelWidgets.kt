@@ -18,9 +18,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -44,9 +47,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.chess.ChessPiece
+import com.example.chess.ChessThreat
+import com.example.chess.DetectedOpening
 import com.example.chess.GameStatus
+import com.example.chess.MoveAssessment
+import com.example.chess.MoveQuality
 import com.example.chess.MoveRecord
 import com.example.chess.PieceColor
+import com.example.chess.ThreatSeverity
+import com.example.engine.CandidateMove
 import com.example.engine.EngineAnalysis
 import com.example.engine.EngineStatus
 import com.example.ui.theme.CharcoalElevated
@@ -57,9 +66,6 @@ fun TurnAndStatusBar(
     myColor: PieceColor,
     turn: PieceColor,
     gameStatus: GameStatus,
-    capturedByWhite: List<ChessPiece>,
-    capturedByBlack: List<ChessPiece>,
-    materialAdvantageWhite: Int,
     compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
@@ -87,75 +93,160 @@ fun TurnAndStatusBar(
         GameStatus.ONGOING -> if (isMyTurn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
     }
 
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(if (compact) 11.dp else 14.dp)
+                    .clip(CircleShape)
+                    .background(if (turn == PieceColor.WHITE) Color(0xFFFAF6EC) else Color(0xFF1D222B))
+                    .border(1.5.dp, badgeColor, CircleShape)
+            )
+            Text(
+                text = turnText,
+                style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("turn_status_text")
+            )
+        }
+
+        Surface(
+            color = CharcoalElevated,
+            shape = RoundedCornerShape(8.dp)
+        ) {
+            Text(
+                text = "You: $mySideName",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun OpeningBadge(
+    opening: DetectedOpening?,
+    compact: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    if (opening == null) return
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = CharcoalElevated,
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+            .testTag("opening_detector_badge")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = if (compact) 8.dp else 10.dp, vertical = if (compact) 4.dp else 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.AutoStories,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.size(if (compact) 13.dp else 15.dp)
+            )
+            Text(
+                text = "${opening.eco} • ${opening.fullTitle}",
+                style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+fun CapturedAdvantagePanel(
+    capturedByWhite: List<ChessPiece>,
+    capturedByBlack: List<ChessPiece>,
+    materialAdvantageWhite: Int,
+    compact: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val advText = when {
+        materialAdvantageWhite > 0 -> "+$materialAdvantageWhite White"
+        materialAdvantageWhite < 0 -> "+${-materialAdvantageWhite} Black"
+        else -> "Even"
+    }
+    val advColor = when {
+        materialAdvantageWhite > 0 -> MaterialTheme.colorScheme.primary
+        materialAdvantageWhite < 0 -> MaterialTheme.colorScheme.secondary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+            .testTag("captured_advantage_panel")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = if (compact) 4.dp else 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(if (compact) 11.dp else 14.dp)
-                        .clip(CircleShape)
-                        .background(if (turn == PieceColor.WHITE) Color(0xFFFAF6EC) else Color(0xFF1D222B))
-                        .border(1.5.dp, badgeColor, CircleShape)
-                )
-                Text(
-                    text = turnText,
-                    style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("turn_status_text")
-                )
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Surface(
-                    color = CharcoalElevated,
-                    shape = RoundedCornerShape(8.dp)
-                ) {
+                if (capturedByWhite.isEmpty() && capturedByBlack.isEmpty()) {
                     Text(
-                        text = "You: $mySideName",
+                        text = "No captures yet",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                }
-
-                if (materialAdvantageWhite != 0) {
-                    val advText = if (materialAdvantageWhite > 0) "+$materialAdvantageWhite W" else "+${-materialAdvantageWhite} B"
-                    Surface(
-                        color = CharcoalElevated,
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
+                } else {
+                    if (capturedByWhite.isNotEmpty()) {
+                        CapturedRow(pieces = capturedByWhite, iconSize = if (compact) 13.dp else 16.dp)
+                    }
+                    if (capturedByWhite.isNotEmpty() && capturedByBlack.isNotEmpty()) {
                         Text(
-                            text = advText,
+                            text = "|",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            color = MaterialTheme.colorScheme.outline
                         )
+                    }
+                    if (capturedByBlack.isNotEmpty()) {
+                        CapturedRow(pieces = capturedByBlack, iconSize = if (compact) 13.dp else 16.dp)
                     }
                 }
             }
-        }
 
-        if (capturedByWhite.isNotEmpty() || capturedByBlack.isNotEmpty()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = CharcoalElevated
             ) {
-                CapturedRow(pieces = capturedByWhite, iconSize = if (compact) 14.dp else 18.dp)
-                CapturedRow(pieces = capturedByBlack, iconSize = if (compact) 14.dp else 18.dp)
+                Text(
+                    text = advText,
+                    fontFamily = MonoFontFamily,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = advColor,
+                    modifier = Modifier
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .testTag("material_advantage_badge")
+                )
             }
         }
     }
@@ -170,12 +261,12 @@ private fun CapturedRow(
         horizontalArrangement = Arrangement.spacedBy((-2).dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        pieces.take(10).forEach { piece ->
+        pieces.take(8).forEach { piece ->
             ChessPieceIcon(piece = piece, size = iconSize)
         }
-        if (pieces.size > 10) {
+        if (pieces.size > 8) {
             Text(
-                text = "+${pieces.size - 10}",
+                text = "+${pieces.size - 8}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -192,6 +283,14 @@ fun EngineAnalysisCard(
     currentFen: String,
     searchDepth: Int,
     hintMessage: String? = null,
+    showTop3Moves: Boolean = true,
+    showMoveExplanation: Boolean = true,
+    moveExplanation: String? = null,
+    showThreatDetection: Boolean = true,
+    threats: List<ChessThreat> = emptyList(),
+    showBlunderDetection: Boolean = true,
+    showAccuracyComparison: Boolean = true,
+    lastMoveAssessment: MoveAssessment? = null,
     compact: Boolean = false,
     onRetryEngine: () -> Unit,
     modifier: Modifier = Modifier
@@ -284,106 +383,182 @@ fun EngineAnalysisCard(
                             horizontal = if (compact) 10.dp else 12.dp,
                             vertical = if (compact) 8.dp else 10.dp
                         ),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp)
                 ) {
                     if (waitingForOpponentFirstMove) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Enter opponent's ($oppLabel) move",
-                                    style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.testTag("engine_best_move_text")
-                                )
-                                Text(
-                                    text = "Stockfish 19 ready • tap or drag an opponent piece",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = "Enter opponent's ($oppLabel) move",
+                                style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.testTag("engine_best_move_text")
+                            )
+                            Text(
+                                text = "Stockfish 19 ready • tap or drag an opponent piece",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     } else {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.weight(1f)
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer
-                                ) {
-                                    Text(
-                                        text = activeAnalysis?.scoreText ?: "—",
-                                        fontFamily = MonoFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = if (compact) 13.sp else 15.sp,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier
-                                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                                            .testTag("engine_eval_text")
-                                    )
-                                }
-
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Bolt,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.secondary,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Text(
-                                            text = if (activeAnalysis != null) {
-                                                "Play: ${activeAnalysis.bestMoveSan}"
-                                            } else {
-                                                "Calculating best move..."
-                                            },
-                                            style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.testTag("engine_best_move_text")
-                                        )
-                                    }
-                                    Text(
-                                        text = if (isAnalyzing) {
-                                            "Depth ${activeAnalysis?.depth ?: 0}/$searchDepth • calculating"
-                                        } else if (activeAnalysis != null) {
-                                            "Depth ${activeAnalysis.depth} • then enter $oppLabel's reply"
-                                        } else {
-                                            "Depth $searchDepth • Stockfish 19"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                                Text(
+                                    text = activeAnalysis?.scoreText ?: "—",
+                                    fontFamily = MonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = if (compact) 13.sp else 15.sp,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        .testTag("engine_eval_text")
+                                )
                             }
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Bolt,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.secondary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = if (activeAnalysis != null) {
+                                            "Play: ${activeAnalysis.bestMoveSan}"
+                                        } else {
+                                            "Calculating best move..."
+                                        },
+                                        style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.testTag("engine_best_move_text")
+                                    )
+                                }
+                                Text(
+                                    text = if (isAnalyzing) {
+                                        "Depth ${activeAnalysis?.depth ?: 0}/$searchDepth • calculating"
+                                    } else if (activeAnalysis != null) {
+                                        "Depth ${activeAnalysis.depth} • then enter $oppLabel's reply"
+                                    } else {
+                                        "Depth $searchDepth • Stockfish 19"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        if (showTop3Moves && activeAnalysis != null && activeAnalysis.candidateMoves.size > 1) {
+                            CandidateMovesRow(
+                                candidates = activeAnalysis.candidateMoves,
+                                compact = compact
+                            )
                         }
 
                         if (activeAnalysis != null && activeAnalysis.pvSan.isNotEmpty()) {
                             Text(
                                 text = "PV: ${activeAnalysis.pvSan.joinToString(" ")}",
                                 fontFamily = MonoFontFamily,
-                                fontSize = if (compact) 11.sp else 12.sp,
+                                fontSize = if (compact) 10.sp else 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.testTag("engine_pv_text")
                             )
+                        }
+
+                        if (showMoveExplanation && !moveExplanation.isNullOrBlank()) {
+                            Row(
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(CharcoalElevated)
+                                    .padding(horizontal = 8.dp, vertical = if (compact) 4.dp else 6.dp)
+                                    .testTag("move_explanation_banner")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Lightbulb,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(if (compact) 13.dp else 15.dp)
+                                )
+                                Text(
+                                    text = moveExplanation,
+                                    style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = if (compact) 2 else 3,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    // Accuracy Comparison / Blunder Alert
+                    if (lastMoveAssessment != null &&
+                        (showAccuracyComparison ||
+                            (showBlunderDetection && (lastMoveAssessment.quality == MoveQuality.BLUNDER ||
+                                lastMoveAssessment.quality == MoveQuality.MISTAKE ||
+                                lastMoveAssessment.isMissedOpportunity)))
+                    ) {
+                        MoveAssessmentStrip(
+                            assessment = lastMoveAssessment,
+                            showFullComparison = showAccuracyComparison,
+                            compact = compact
+                        )
+                    }
+
+                    // Threat Detection Banner
+                    if (showThreatDetection && threats.isNotEmpty()) {
+                        val visibleThreats = if (compact) threats.take(1) else threats
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier.testTag("threat_detection_section")
+                        ) {
+                            visibleThreats.forEach { threat ->
+                                val tint = when (threat.severity) {
+                                    ThreatSeverity.CRITICAL -> MaterialTheme.colorScheme.error
+                                    ThreatSeverity.HIGH -> MaterialTheme.colorScheme.secondary
+                                    ThreatSeverity.MEDIUM -> MaterialTheme.colorScheme.primary
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(tint.copy(alpha = 0.12f))
+                                        .padding(horizontal = 8.dp, vertical = if (compact) 3.dp else 5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.WarningAmber,
+                                        contentDescription = null,
+                                        tint = tint,
+                                        modifier = Modifier.size(if (compact) 13.dp else 15.dp)
+                                    )
+                                    Text(
+                                        text = if (compact) threat.title else "${threat.title}: ${threat.detail}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = if (compact) 1 else 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -399,6 +574,111 @@ fun EngineAnalysisCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CandidateMovesRow(
+    candidates: List<CandidateMove>,
+    compact: Boolean
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("top3_candidates_row"),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        candidates.take(3).forEach { cand ->
+            val isBest = cand.rank == 1
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = if (isBest) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                } else {
+                    CharcoalElevated
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .border(
+                        width = if (isBest) 1.dp else 0.5.dp,
+                        color = if (isBest) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
+                        shape = RoundedCornerShape(8.dp)
+                    )
+                    .testTag("candidate_move_${cand.rank}")
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = if (compact) 3.dp else 5.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "#${cand.rank} ${cand.moveSan}",
+                        fontFamily = MonoFontFamily,
+                        fontWeight = if (isBest) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = if (compact) 10.sp else 12.sp,
+                        color = if (isBest) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = cand.scoreText,
+                        fontFamily = MonoFontFamily,
+                        fontSize = if (compact) 9.sp else 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoveAssessmentStrip(
+    assessment: MoveAssessment,
+    showFullComparison: Boolean,
+    compact: Boolean
+) {
+    val badgeColor = when (assessment.quality) {
+        MoveQuality.BEST, MoveQuality.EXCELLENT -> MaterialTheme.colorScheme.primary
+        MoveQuality.GOOD -> MaterialTheme.colorScheme.tertiary
+        MoveQuality.INACCURACY -> MaterialTheme.colorScheme.secondary
+        MoveQuality.MISTAKE, MoveQuality.BLUNDER -> MaterialTheme.colorScheme.error
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(badgeColor.copy(alpha = 0.14f))
+            .padding(horizontal = 8.dp, vertical = if (compact) 3.dp else 5.dp)
+            .testTag("move_assessment_strip")
+    ) {
+        Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = badgeColor
+        ) {
+            Text(
+                text = assessment.quality.label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+            )
+        }
+        Text(
+            text = if (showFullComparison) {
+                assessment.summary
+            } else {
+                val miss = if (assessment.isMissedOpportunity) " • Missed opportunity" else ""
+                "${assessment.playedSan}: ${assessment.quality.label}$miss"
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

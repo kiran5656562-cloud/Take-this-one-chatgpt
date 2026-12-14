@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -49,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -62,11 +64,16 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.FenImportOutcome
 import com.example.R
 import com.example.ShadowChessUiState
 import com.example.chess.PieceColor
+import com.example.data.BlunderSensitivity
 import com.example.data.BoardThemeId
 import com.example.engine.EngineStatus
+import com.example.ui.components.FenAndSaveToolbar
+import com.example.ui.components.FenImportDialog
+import com.example.ui.components.SavedGamesDialog
 import com.example.ui.theme.CharcoalCard
 import com.example.ui.theme.CharcoalDeep
 import com.example.ui.theme.CharcoalElevated
@@ -86,10 +93,27 @@ fun HomeScreen(
     onThemeSelected: (BoardThemeId) -> Unit,
     onShowCoordinatesChanged: (Boolean) -> Unit,
     onShowBestMoveArrowChanged: (Boolean) -> Unit,
+    onToggleTop3Moves: (Boolean) -> Unit,
+    onToggleOpeningDetector: (Boolean) -> Unit,
+    onToggleThreatDetection: (Boolean) -> Unit,
+    onToggleBlunderDetection: (Boolean) -> Unit,
+    onSelectBlunderSensitivity: (BlunderSensitivity) -> Unit,
+    onToggleMoveExplanations: (Boolean) -> Unit,
+    onToggleCapturedAdvantagePanel: (Boolean) -> Unit,
+    onToggleAccuracyComparison: (Boolean) -> Unit,
+    onToggleFenImportExport: (Boolean) -> Unit,
+    onToggleGameSaveSlots: (Boolean) -> Unit,
+    onImportFen: (String) -> FenImportOutcome,
+    onSaveGame: (String) -> Boolean,
+    onLoadGame: (String) -> Boolean,
+    onRenameGame: (String, String) -> Unit,
+    onDeleteGame: (String) -> Unit,
     onRetryEngine: () -> Unit,
     onAnalyzeNow: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var showFenDialog by remember { mutableStateOf(false) }
+    var showSavedDialog by remember { mutableStateOf(false) }
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -160,9 +184,64 @@ fun HomeScreen(
             }
 
             item {
+                AnalysisFeaturesSettingsCard(
+                    uiState = uiState,
+                    onToggleTop3Moves = onToggleTop3Moves,
+                    onToggleOpeningDetector = onToggleOpeningDetector,
+                    onToggleThreatDetection = onToggleThreatDetection,
+                    onToggleBlunderDetection = onToggleBlunderDetection,
+                    onSelectBlunderSensitivity = onSelectBlunderSensitivity,
+                    onToggleMoveExplanations = onToggleMoveExplanations,
+                    onToggleCapturedAdvantagePanel = onToggleCapturedAdvantagePanel,
+                    onToggleAccuracyComparison = onToggleAccuracyComparison,
+                    onToggleFenImportExport = onToggleFenImportExport,
+                    onToggleGameSaveSlots = onToggleGameSaveSlots
+                )
+            }
+
+            if (uiState.settings.enableFenImportExport || uiState.settings.enableGameSaveSlots) {
+                item {
+                    FenAndSaveToolbar(
+                        currentFen = uiState.game.fen,
+                        enableFenTools = uiState.settings.enableFenImportExport,
+                        enableSaveSlots = uiState.settings.enableGameSaveSlots,
+                        savedCount = uiState.savedGames.size,
+                        onOpenFenImport = { showFenDialog = true },
+                        onOpenSavedGames = { showSavedDialog = true }
+                    )
+                }
+            }
+
+            item {
                 Spacer(modifier = Modifier.height(8.dp))
             }
         }
+    }
+
+    if (showFenDialog && uiState.settings.enableFenImportExport) {
+        FenImportDialog(
+            currentFen = uiState.game.fen,
+            onImportFen = onImportFen,
+            onDismiss = { showFenDialog = false }
+        )
+    }
+
+    if (showSavedDialog && uiState.settings.enableGameSaveSlots) {
+        val suggestedName = uiState.detectedOpening?.fullTitle
+            ?: if (uiState.game.moveHistory.isNotEmpty()) {
+                "Game (${uiState.game.moveHistory.size} ply)"
+            } else {
+                "Saved Position"
+            }
+        SavedGamesDialog(
+            savedGames = uiState.savedGames,
+            suggestedName = suggestedName,
+            onSaveCurrent = onSaveGame,
+            onLoadGame = onLoadGame,
+            onRenameGame = onRenameGame,
+            onDeleteGame = onDeleteGame,
+            onDismiss = { showSavedDialog = false }
+        )
     }
 }
 
@@ -900,6 +979,210 @@ private fun BoardThemeCard(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun AnalysisFeaturesSettingsCard(
+    uiState: ShadowChessUiState,
+    onToggleTop3Moves: (Boolean) -> Unit,
+    onToggleOpeningDetector: (Boolean) -> Unit,
+    onToggleThreatDetection: (Boolean) -> Unit,
+    onToggleBlunderDetection: (Boolean) -> Unit,
+    onSelectBlunderSensitivity: (BlunderSensitivity) -> Unit,
+    onToggleMoveExplanations: (Boolean) -> Unit,
+    onToggleCapturedAdvantagePanel: (Boolean) -> Unit,
+    onToggleAccuracyComparison: (Boolean) -> Unit,
+    onToggleFenImportExport: (Boolean) -> Unit,
+    onToggleGameSaveSlots: (Boolean) -> Unit
+) {
+    val s = uiState.settings
+    val accent = s.boardTheme.accentColor
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = CharcoalCard,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
+            .testTag("analysis_features_settings_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(Icons.Default.Analytics, contentDescription = null, tint = accent)
+                Column {
+                    Text(
+                        text = "Analysis & Assistant Features",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Enable or disable individual tools; disabled features use zero background work",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            FeatureToggleRow(
+                title = "Top 3 Candidate Moves",
+                subtitle = "Show Stockfish's top 3 moves with individual scores",
+                checked = s.enableTop3Moves,
+                onCheckedChange = onToggleTop3Moves,
+                testTag = "switch_top3_moves"
+            )
+            FeatureToggleRow(
+                title = "Opening Name Detector",
+                subtitle = "Identify ECO opening name and variation automatically",
+                checked = s.enableOpeningDetector,
+                onCheckedChange = onToggleOpeningDetector,
+                testTag = "switch_opening_detector"
+            )
+            FeatureToggleRow(
+                title = "Threat Detection",
+                subtitle = "Flag checks, mate threats, undefended pieces, and pins",
+                checked = s.enableThreatDetection,
+                onCheckedChange = onToggleThreatDetection,
+                testTag = "switch_threat_detection"
+            )
+            FeatureToggleRow(
+                title = "Blunder Detection",
+                subtitle = "Alert on large evaluation drops and missed opportunities",
+                checked = s.enableBlunderDetection,
+                onCheckedChange = onToggleBlunderDetection,
+                testTag = "switch_blunder_detection"
+            )
+
+            if (s.enableBlunderDetection) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(CharcoalElevated)
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Blunder sensitivity: ${s.blunderSensitivity.label}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        BlunderSensitivity.entries.forEach { level ->
+                            val selected = s.blunderSensitivity == level
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (selected) accent.copy(alpha = 0.2f) else CharcoalCard,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (selected) accent else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable { onSelectBlunderSensitivity(level) }
+                                    .testTag("blunder_sensitivity_${level.name.lowercase()}")
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = level.shortLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            FeatureToggleRow(
+                title = "Move Explanations",
+                subtitle = "Explain Stockfish's top move using board-verified concepts",
+                checked = s.enableMoveExplanations,
+                onCheckedChange = onToggleMoveExplanations,
+                testTag = "switch_move_explanations"
+            )
+            FeatureToggleRow(
+                title = "Captured-Piece Advantage Panel",
+                subtitle = "Show captured pieces and net material score",
+                checked = s.enableCapturedAdvantagePanel,
+                onCheckedChange = onToggleCapturedAdvantagePanel,
+                testTag = "switch_captured_panel"
+            )
+            FeatureToggleRow(
+                title = "Analysis Accuracy Comparison",
+                subtitle = "Rate opponent moves (Best to Blunder) vs Stockfish",
+                checked = s.enableAccuracyComparison,
+                onCheckedChange = onToggleAccuracyComparison,
+                testTag = "switch_accuracy_comparison"
+            )
+            FeatureToggleRow(
+                title = "FEN Position Import / Export",
+                subtitle = "Copy current FEN and validate/load custom positions",
+                checked = s.enableFenImportExport,
+                onCheckedChange = onToggleFenImportExport,
+                testTag = "switch_fen_tools"
+            )
+            FeatureToggleRow(
+                title = "Game Save Slots",
+                subtitle = "Save, reopen, rename, and delete games locally",
+                checked = s.enableGameSaveSlots,
+                onCheckedChange = onToggleGameSaveSlots,
+                testTag = "switch_save_slots"
+            )
+        }
+    }
+}
+
+@Composable
+private fun FeatureToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    testTag: String
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.testTag(testTag)
+        )
     }
 }
 
