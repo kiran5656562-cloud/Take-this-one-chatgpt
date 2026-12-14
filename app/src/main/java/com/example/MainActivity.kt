@@ -67,7 +67,9 @@ class MainActivity : ComponentActivity() {
         val controller = (application as ShadowChessApp).controller
 
         setContent {
-            ShadowChessRoot(controller = controller)
+            LicenseGate {
+                ShadowChessRoot(controller = controller)
+            }
         }
     }
 }
