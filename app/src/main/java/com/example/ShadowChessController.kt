@@ -16,10 +16,10 @@ import com.example.chess.PieceType
 import com.example.chess.Square
 import com.example.data.AssistantSettings
 import com.example.data.AssistantSettingsStore
+import com.example.data.AutoGameStateStore
 import com.example.data.BlunderSensitivity
 import com.example.data.BoardThemeId
-import com.example.data.SavedGameSlot
-import com.example.data.SavedGamesStore
+import com.example.data.PersistedGameSnapshot
 import com.example.engine.ChessEngineClient
 import com.example.engine.EngineAnalysis
 import com.example.engine.EngineStatus
@@ -36,7 +36,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.UUID
 
 data class PendingPromotion(
     val from: Square,
@@ -62,7 +61,7 @@ data class ChessGameState(
     val opponentColor: PieceColor get() = myColor.opposite()
 
     /**
-     * Orientation is permanently locked to the user's selected side:
+     * Orientation stays pinned to the user's selected side:
      * White at bottom when playing White (isBoardFlipped = false),
      * Black at bottom when playing Black (isBoardFlipped = true).
      */
@@ -80,27 +79,19 @@ data class ShadowChessUiState(
     val detectedOpening: DetectedOpening? = null,
     val detectedThreats: List<ChessThreat> = emptyList(),
     val recommendedMoveExplanation: String? = null,
-    val lastMoveAssessment: MoveAssessment? = null,
-    val savedGames: List<SavedGameSlot> = emptyList()
+    val lastMoveAssessment: MoveAssessment? = null
 )
-
-sealed interface FenImportOutcome {
-    data object Success : FenImportOutcome
-    data class Invalid(val reason: String) : FenImportOutcome
-}
 
 private data class StoredPositionEval(
     val cpScoreWhite: Int?,
     val mateInMovesWhite: Int?,
     val bestMoveUci: String,
-    val bestMoveSan: String,
-    val expectedReplyUci: String?,
-    val expectedReplySan: String?
+    val bestMoveSan: String
 )
 
 private data class PendingAssessmentTarget(
-    val fenBeforeLookup: String,
-    val fenAfterTarget: String,
+    val fenBefore: String,
+    val fenAfter: String,
     val moveIndex: Int,
     val playedUci: String,
     val playedSan: String,
@@ -117,7 +108,7 @@ class ShadowChessController(
     private val engine: ChessEngineClient,
     private val settingsRepository: AssistantSettingsStore,
     private val scope: CoroutineScope,
-    private val savedGamesStore: SavedGamesStore? = null,
+    private val autoGameStore: AutoGameStateStore? = null,
     private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) {
     private val _gameState = MutableStateFlow(ChessGameState())
@@ -128,16 +119,13 @@ class ShadowChessController(
     private val positionEvaluations = LinkedHashMap<String, StoredPositionEval>(64)
     private var pendingAssessmentTarget: PendingAssessmentTarget? = null
     private var hasExplicitColorChoice = false
+    private var restoredFromStorage = false
 
     val settingsFlow: StateFlow<AssistantSettings> = settingsRepository.settingsFlow.stateIn(
         scope = scope,
         started = SharingStarted.Eagerly,
         initialValue = AssistantSettings()
     )
-
-    private val emptySavedGames = MutableStateFlow<List<SavedGameSlot>>(emptyList())
-    private val savedGamesFlow: StateFlow<List<SavedGameSlot>> =
-        savedGamesStore?.savedGamesFlow ?: emptySavedGames
 
     private val insightsFlow: StateFlow<ComputedInsights> = combine(
         _gameState,
@@ -173,16 +161,23 @@ class ShadowChessController(
         )
 
     val uiState: StateFlow<ShadowChessUiState> = combine(
-        combine(_gameState, settingsFlow, engine.status, engine.analysis) { game, settings, status, analysis ->
-            Quad(game, settings, status, analysis)
-        },
+        _gameState,
+        settingsFlow,
+        engine.status,
+        engine.analysis,
         combine(_overlayActive, _overlayMinimized, _hintMessage) { active, minimized, hint ->
             Triple(active, minimized, hint)
         },
-        insightsFlow,
-        savedGamesFlow
-    ) { core, overlayAndHint, insights, savedGames ->
-        val (game, settings, engineStatus, analysis) = core
+        insightsFlow
+    ) { arr ->
+        val game = arr[0] as ChessGameState
+        val settings = arr[1] as AssistantSettings
+        val engineStatus = arr[2] as EngineStatus
+        val analysis = arr[3] as EngineAnalysis?
+        @Suppress("UNCHECKED_CAST")
+        val overlayAndHint = arr[4] as Triple<Boolean, Boolean, String?>
+        val insights = arr[5] as ComputedInsights
+
         val showAssessments = settings.enableBlunderDetection || settings.enableAccuracyComparison
         val latestAssessment = if (showAssessments) {
             game.moveHistory.lastOrNull { it.assessment != null }?.assessment
@@ -200,8 +195,7 @@ class ShadowChessController(
             detectedOpening = insights.opening,
             detectedThreats = insights.threats,
             recommendedMoveExplanation = insights.moveExplanation,
-            lastMoveAssessment = latestAssessment,
-            savedGames = if (settings.enableGameSaveSlots) savedGames else emptyList()
+            lastMoveAssessment = latestAssessment
         )
     }.stateIn(
         scope = scope,
@@ -210,22 +204,29 @@ class ShadowChessController(
     )
 
     init {
-        val initialKey = _gameState.value.position.repetitionKey()
-        positionCounts[initialKey] = 1
-        triggerAnalysisIfMyTurn()
+        val restored = autoGameStore?.loadSnapshot()
+        if (restored != null && restoreSnapshotInternal(restored)) {
+            restoredFromStorage = true
+            hasExplicitColorChoice = true
+        } else {
+            val initialKey = _gameState.value.position.repetitionKey()
+            positionCounts[initialKey] = 1
+        }
+        triggerAnalysisIfNeeded()
 
-        // Sync initial persisted color from DataStore on startup when game hasn't started yet
+        // Sync initial persisted color from DataStore only when no saved game snapshot exists
         scope.launch {
             settingsRepository.settingsFlow
                 .map { it.myColor }
                 .distinctUntilChanged()
                 .collect { persistedColor ->
                     val current = _gameState.value
-                    if (!hasExplicitColorChoice && current.moveHistory.isEmpty() &&
+                    if (!hasExplicitColorChoice && !restoredFromStorage &&
+                        current.moveHistory.isEmpty() &&
                         current.initialFen == ChessRules.INITIAL_FEN &&
                         current.myColor != persistedColor
                     ) {
-                        applyColorReset(persistedColor)
+                        applyColorReset(persistedColor, persistSnapshot = false)
                     }
                 }
         }
@@ -244,10 +245,10 @@ class ShadowChessController(
         scope.launch {
             settingsRepository.setMyColor(color)
         }
-        applyColorReset(color)
+        applyColorReset(color, persistSnapshot = true)
     }
 
-    private fun applyColorReset(color: PieceColor) {
+    private fun applyColorReset(color: PieceColor, persistSnapshot: Boolean) {
         positionCounts.clear()
         positionEvaluations.clear()
         pendingAssessmentTarget = null
@@ -260,67 +261,39 @@ class ShadowChessController(
             position = initial,
             fen = ChessRules.INITIAL_FEN
         )
-        engine.newGame()
-        triggerAnalysisIfMyTurn()
-    }
-
-    private fun resolveOpponentMoveContext(state: ChessGameState): Pair<ChessPosition, ChessMove?>? {
-        if (state.position.turn == state.opponentColor) {
-            return state.position to null
+        if (persistSnapshot) {
+            persistCurrentGame()
         }
-        val matchingAnalysis = engine.analysis.value?.takeIf { it.fen == state.fen } ?: return null
-        val suggestedMove = ChessRules.parseUciMove(state.position, matchingAnalysis.bestMoveUci)
-            ?: return null
-        val projectedPos = ChessRules.applyMove(state.position, suggestedMove)
-        return projectedPos to suggestedMove
+        engine.newGame()
+        triggerAnalysisIfNeeded()
     }
 
     fun canInteractPieceAt(square: Square): Boolean {
         val current = _gameState.value
         if (current.pendingPromotion != null || isGameTerminal(current.gameStatus)) return false
-        val context = resolveOpponentMoveContext(current) ?: return false
-        val (effectivePos, _) = context
-        if (ChessRules.legalMoves(effectivePos).isEmpty()) return false
-        val piece = effectivePos.pieceAt(square) ?: return false
-        return piece.color == current.opponentColor
+        val piece = current.position.pieceAt(square) ?: return false
+        if (piece.color != current.position.turn) return false
+        return ChessRules.legalMovesFrom(current.position, square).isNotEmpty()
     }
 
     fun onSquareTapped(square: Square) {
         val current = _gameState.value
-        if (current.pendingPromotion != null) return
-        if (isGameTerminal(current.gameStatus)) return
+        if (current.pendingPromotion != null || isGameTerminal(current.gameStatus)) return
 
-        val context = resolveOpponentMoveContext(current)
-        if (context == null) {
-            val tappedPiece = current.position.pieceAt(square)
-            if (tappedPiece?.color == current.opponentColor) {
-                _hintMessage.value = when (engine.status.value) {
-                    is EngineStatus.Error -> "Engine error — tap Retry before entering opponent move"
-                    else -> "Calculating your best move first..."
-                }
-            }
-            return
-        }
-
-        val (effectivePos, pendingMyMove) = context
-        if (ChessRules.legalMoves(effectivePos).isEmpty()) {
-            _hintMessage.value = "Game over after your recommended move"
-            return
-        }
-
+        val pos = current.position
         val selected = current.selectedSquare
         if (selected != null && square in current.legalTargetsForSelected) {
-            attemptOpponentMove(effectivePos, pendingMyMove, selected, square)
+            attemptMove(pos, selected, square)
             return
         }
 
-        val piece = effectivePos.pieceAt(square)
-        if (piece != null && piece.color == current.opponentColor) {
+        val piece = pos.pieceAt(square)
+        if (piece != null && piece.color == pos.turn) {
             _hintMessage.value = null
             if (selected == square) {
                 _gameState.update { it.copy(selectedSquare = null, legalTargetsForSelected = emptySet()) }
             } else {
-                val targets = ChessRules.legalMovesFrom(effectivePos, square).map { it.to }.toSet()
+                val targets = ChessRules.legalMovesFrom(pos, square).map { it.to }.toSet()
                 _gameState.update { it.copy(selectedSquare = square, legalTargetsForSelected = targets) }
             }
         } else {
@@ -330,54 +303,50 @@ class ShadowChessController(
 
     fun onPieceDropped(from: Square, to: Square) {
         val current = _gameState.value
-        if (current.pendingPromotion != null) return
-        if (isGameTerminal(current.gameStatus)) return
+        if (current.pendingPromotion != null || isGameTerminal(current.gameStatus)) return
         if (from == to) {
             onSquareTapped(from)
             return
         }
 
-        val context = resolveOpponentMoveContext(current)
-        if (context == null) {
-            val piece = current.position.pieceAt(from)
-            if (piece?.color == current.opponentColor) {
-                _hintMessage.value = when (engine.status.value) {
-                    is EngineStatus.Error -> "Engine error — tap Retry before entering opponent move"
-                    else -> "Calculating your best move first..."
-                }
-            }
+        val pos = current.position
+        val pieceAtFrom = pos.pieceAt(from)
+        if (pieceAtFrom == null || pieceAtFrom.color != pos.turn) {
             return
         }
 
-        val (effectivePos, pendingMyMove) = context
-        val pieceAtFrom = effectivePos.pieceAt(from)
-        if (pieceAtFrom == null || pieceAtFrom.color != current.opponentColor) {
-            return
-        }
-
-        val legalFrom = ChessRules.legalMovesFrom(effectivePos, from)
+        val legalFrom = ChessRules.legalMovesFrom(pos, from)
         if (legalFrom.any { it.to == to }) {
             _hintMessage.value = null
-            attemptOpponentMove(effectivePos, pendingMyMove, from, to)
+            attemptMove(pos, from, to)
         } else {
             val targets = legalFrom.map { it.to }.toSet()
             _gameState.update { it.copy(selectedSquare = from, legalTargetsForSelected = targets) }
         }
     }
 
-    fun selectPromotion(pieceType: PieceType) {
-        val promo = _gameState.value.pendingPromotion ?: return
+    fun playBestMove() {
         val current = _gameState.value
-        val context = resolveOpponentMoveContext(current) ?: run {
-            cancelPromotion()
+        if (current.pendingPromotion != null || isGameTerminal(current.gameStatus)) return
+        if (current.position.turn != current.myColor) return
+
+        val matchingAnalysis = engine.analysis.value?.takeIf { it.fen == current.fen } ?: run {
+            _hintMessage.value = "Waiting for Stockfish recommendation..."
             return
         }
-        val (effectivePos, pendingMyMove) = context
-        val matchingMove = ChessRules.legalMovesFrom(effectivePos, promo.from)
+        val move = ChessRules.parseUciMove(current.position, matchingAnalysis.bestMoveUci) ?: return
+        _hintMessage.value = null
+        commitMove(move, isAssistantSuggested = true)
+    }
+
+    fun selectPromotion(pieceType: PieceType) {
+        val promo = _gameState.value.pendingPromotion ?: return
+        val pos = _gameState.value.position
+        val matchingMove = ChessRules.legalMovesFrom(pos, promo.from)
             .firstOrNull { it.to == promo.to && it.promotion == pieceType }
         _gameState.update { it.copy(pendingPromotion = null) }
         if (matchingMove != null) {
-            commitAssistantAndOpponentMove(pendingMyMove, matchingMove)
+            commitMove(matchingMove, isAssistantSuggested = false)
         }
     }
 
@@ -391,18 +360,10 @@ class ShadowChessController(
         val current = _gameState.value
         if (current.moveHistory.isEmpty()) return
 
-        var remaining = current.moveHistory
-        val last = remaining.last()
+        val last = current.moveHistory.last()
         decrementRepetition(current.position)
-        remaining = remaining.dropLast(1)
-
-        var restoredPos = ChessRules.fromFen(last.fenBefore)
-        if (remaining.isNotEmpty() && remaining.last().isAssistantSuggested && !last.isAssistantSuggested) {
-            val paired = remaining.last()
-            decrementRepetition(restoredPos)
-            restoredPos = ChessRules.fromFen(paired.fenBefore)
-            remaining = remaining.dropLast(1)
-        }
+        val remaining = current.moveHistory.dropLast(1)
+        val restoredPos = ChessRules.fromFen(last.fenBefore)
 
         pendingAssessmentTarget = null
         val status = ChessRules.evaluateStatus(restoredPos, positionCounts)
@@ -422,149 +383,19 @@ class ShadowChessController(
             capturedByBlack = capB,
             materialAdvantageWhite = adv
         )
-
-        if (restoredPos.turn == current.myColor && !isGameTerminal(status)) {
-            triggerAnalysisIfMyTurn()
-        } else {
-            engine.stopAnalysis()
-        }
+        persistCurrentGame()
+        triggerAnalysisIfNeeded()
     }
 
     fun resetBoard() {
-        applyColorReset(_gameState.value.myColor)
-    }
-
-    fun importFen(rawFen: String): FenImportOutcome {
-        return when (val validation = ChessRules.validateAndParseFen(rawFen)) {
-            is ChessRules.FenValidationResult.Invalid -> FenImportOutcome.Invalid(validation.reason)
-            is ChessRules.FenValidationResult.Valid -> {
-                val pos = validation.position
-                val normalizedFen = ChessRules.toFen(pos)
-                positionCounts.clear()
-                positionEvaluations.clear()
-                pendingAssessmentTarget = null
-                positionCounts[pos.repetitionKey()] = 1
-                val status = ChessRules.evaluateStatus(pos, positionCounts)
-                val (capW, capB, adv) = computeCapturesAndAdvantage(normalizedFen, pos, emptyList())
-                val currentColor = _gameState.value.myColor
-                _hintMessage.value = null
-                _gameState.value = ChessGameState(
-                    myColor = currentColor,
-                    initialFen = normalizedFen,
-                    position = pos,
-                    fen = normalizedFen,
-                    moveHistory = emptyList(),
-                    gameStatus = status,
-                    capturedByWhite = capW,
-                    capturedByBlack = capB,
-                    materialAdvantageWhite = adv
-                )
-                engine.newGame()
-                triggerAnalysisIfMyTurn()
-                FenImportOutcome.Success
-            }
-        }
-    }
-
-    fun saveCurrentGame(customName: String): Boolean {
-        val store = savedGamesStore ?: return false
-        val state = _gameState.value
-        val opening = if (settingsFlow.value.enableOpeningDetector) {
-            OpeningDetector.detect(state.initialFen, state.moveHistory, state.position)?.fullTitle
-        } else null
-        val fallbackName = opening ?: if (state.moveHistory.isNotEmpty()) {
-            "Game (${state.moveHistory.size} ply)"
-        } else {
-            "Position • ${if (state.myColor == PieceColor.WHITE) "White" else "Black"}"
-        }
-        val cleanName = customName.trim().ifEmpty { fallbackName }
-        val slot = SavedGameSlot(
-            id = UUID.randomUUID().toString(),
-            name = cleanName,
-            updatedAtMillis = System.currentTimeMillis(),
-            myColor = state.myColor,
-            initialFen = state.initialFen,
-            currentFen = state.fen,
-            movesUci = state.moveHistory.map { it.move.toUci() },
-            assistantFlags = state.moveHistory.map { it.isAssistantSuggested },
-            openingName = opening
-        )
-        scope.launch { store.saveSlot(slot) }
-        return true
-    }
-
-    fun loadSavedGame(slotId: String): Boolean {
-        val store = savedGamesStore ?: return false
-        val slot = store.savedGamesFlow.value.firstOrNull { it.id == slotId } ?: return false
-        val parsedStart = ChessRules.validateAndParseFen(slot.initialFen) as? ChessRules.FenValidationResult.Valid
-            ?: return false
-
-        hasExplicitColorChoice = true
-        positionCounts.clear()
-        positionEvaluations.clear()
-        pendingAssessmentTarget = null
-
-        var pos = parsedStart.position
-        positionCounts[pos.repetitionKey()] = 1
-        val rebuiltHistory = mutableListOf<MoveRecord>()
-
-        for ((index, uci) in slot.movesUci.withIndex()) {
-            val move = ChessRules.parseUciMove(pos, uci) ?: break
-            val legal = ChessRules.legalMoves(pos)
-            val fenBefore = ChessRules.toFen(pos)
-            val next = ChessRules.applyMove(pos, move)
-            val fenAfter = ChessRules.toFen(next)
-            val san = ChessRules.toSan(pos, move, legal, next)
-            val captured = extractCapturedPiece(pos, move)
-            incrementRepetition(next)
-            rebuiltHistory += MoveRecord(
-                move = move,
-                san = san,
-                fenBefore = fenBefore,
-                fenAfter = fenAfter,
-                capturedPiece = captured,
-                movedColor = pos.turn,
-                isAssistantSuggested = slot.assistantFlags.getOrElse(index) { false }
-            )
-            pos = next
-        }
-
-        val status = ChessRules.evaluateStatus(pos, positionCounts)
-        val (capW, capB, adv) = computeCapturesAndAdvantage(slot.initialFen, pos, rebuiltHistory)
-        _hintMessage.value = null
-        _gameState.value = ChessGameState(
-            myColor = slot.myColor,
-            initialFen = slot.initialFen,
-            position = pos,
-            fen = ChessRules.toFen(pos),
-            moveHistory = rebuiltHistory,
-            gameStatus = status,
-            lastMove = rebuiltHistory.lastOrNull()?.move,
-            capturedByWhite = capW,
-            capturedByBlack = capB,
-            materialAdvantageWhite = adv
-        )
-        scope.launch { settingsRepository.setMyColor(slot.myColor) }
-        engine.newGame()
-        triggerAnalysisIfMyTurn()
-        return true
-    }
-
-    fun renameSavedGame(slotId: String, newName: String) {
-        val store = savedGamesStore ?: return
-        scope.launch { store.renameSlot(slotId, newName) }
-    }
-
-    fun deleteSavedGame(slotId: String) {
-        val store = savedGamesStore ?: return
-        scope.launch { store.deleteSlot(slotId) }
+        applyColorReset(_gameState.value.myColor, persistSnapshot = true)
     }
 
     fun updateSearchDepth(depth: Int) {
         val clamped = depth.coerceIn(4, 20)
         scope.launch {
             settingsRepository.setSearchDepth(clamped)
-            triggerAnalysisIfMyTurn(depthOverride = clamped)
+            triggerAnalysisIfNeeded(depthOverride = clamped)
         }
     }
 
@@ -583,7 +414,7 @@ class ShadowChessController(
     fun updateEnableTop3Moves(enabled: Boolean) {
         scope.launch {
             settingsRepository.setEnableTop3Moves(enabled)
-            triggerAnalysisIfMyTurn(multiPvOverride = if (enabled) 3 else 1)
+            triggerAnalysisIfNeeded(multiPvOverride = if (enabled) 3 else 1)
         }
     }
 
@@ -596,7 +427,13 @@ class ShadowChessController(
     }
 
     fun updateEnableBlunderDetection(enabled: Boolean) {
-        scope.launch { settingsRepository.setEnableBlunderDetection(enabled) }
+        scope.launch {
+            settingsRepository.setEnableBlunderDetection(enabled)
+            triggerAnalysisIfNeeded(
+                blunderOverride = enabled,
+                accuracyOverride = settingsFlow.value.enableAccuracyComparison
+            )
+        }
     }
 
     fun updateBlunderSensitivity(sensitivity: BlunderSensitivity) {
@@ -615,26 +452,24 @@ class ShadowChessController(
     }
 
     fun updateEnableAccuracyComparison(enabled: Boolean) {
-        scope.launch { settingsRepository.setEnableAccuracyComparison(enabled) }
-    }
-
-    fun updateEnableFenImportExport(enabled: Boolean) {
-        scope.launch { settingsRepository.setEnableFenImportExport(enabled) }
-    }
-
-    fun updateEnableGameSaveSlots(enabled: Boolean) {
-        scope.launch { settingsRepository.setEnableGameSaveSlots(enabled) }
+        scope.launch {
+            settingsRepository.setEnableAccuracyComparison(enabled)
+            triggerAnalysisIfNeeded(
+                blunderOverride = settingsFlow.value.enableBlunderDetection,
+                accuracyOverride = enabled
+            )
+        }
     }
 
     fun retryEngine() {
         _hintMessage.value = null
         engine.retryInitialization()
-        triggerAnalysisIfMyTurn()
+        triggerAnalysisIfNeeded()
     }
 
     fun analyzeNow() {
         _hintMessage.value = null
-        triggerAnalysisIfMyTurn()
+        triggerAnalysisIfNeeded()
     }
 
     fun setOverlayState(active: Boolean, minimized: Boolean = _overlayMinimized.value) {
@@ -648,19 +483,18 @@ class ShadowChessController(
         }
     }
 
-    private fun attemptOpponentMove(
-        effectivePos: ChessPosition,
-        pendingMyMove: ChessMove?,
+    private fun attemptMove(
+        pos: ChessPosition,
         from: Square,
         to: Square
     ) {
-        val candidates = ChessRules.legalMovesFrom(effectivePos, from).filter { it.to == to }
+        val candidates = ChessRules.legalMovesFrom(pos, from).filter { it.to == to }
         if (candidates.isEmpty()) return
 
         if (candidates.any { it.promotion != null }) {
             _gameState.update {
                 it.copy(
-                    pendingPromotion = PendingPromotion(from, to, _gameState.value.opponentColor),
+                    pendingPromotion = PendingPromotion(from, to, pos.turn),
                     selectedSquare = null,
                     legalTargetsForSelected = emptySet()
                 )
@@ -668,101 +502,144 @@ class ShadowChessController(
             return
         }
 
-        commitAssistantAndOpponentMove(pendingMyMove, candidates.first())
+        commitMove(candidates.first(), isAssistantSuggested = false)
     }
 
-    private fun commitAssistantAndOpponentMove(
-        pendingMyMove: ChessMove?,
-        opponentMove: ChessMove
+    private fun commitMove(
+        move: ChessMove,
+        isAssistantSuggested: Boolean
     ) {
         val current = _gameState.value
-        var pos = current.position
-        var history = current.moveHistory
-        val evalLookupFen: String = current.fen
+        val pos = current.position
+        val movedColor = pos.turn
+        val legal = ChessRules.legalMoves(pos)
+        val fenBefore = current.fen
+        val nextPos = ChessRules.applyMove(pos, move)
+        val fenAfter = ChessRules.toFen(nextPos)
+        val san = ChessRules.toSan(pos, move, legal, nextPos)
+        val captured = extractCapturedPiece(pos, move)
+        incrementRepetition(nextPos)
 
-        if (pendingMyMove != null) {
-            val legalMy = ChessRules.legalMoves(pos)
-            val fenBeforeMy = ChessRules.toFen(pos)
-            val nextAfterMy = ChessRules.applyMove(pos, pendingMyMove)
-            val fenAfterMy = ChessRules.toFen(nextAfterMy)
-            val sanMy = ChessRules.toSan(pos, pendingMyMove, legalMy, nextAfterMy)
-            val capMy = extractCapturedPiece(pos, pendingMyMove)
-            incrementRepetition(nextAfterMy)
+        val moveIndex = current.moveHistory.size
+        val newHistory = current.moveHistory + MoveRecord(
+            move = move,
+            san = san,
+            fenBefore = fenBefore,
+            fenAfter = fenAfter,
+            capturedPiece = captured,
+            movedColor = movedColor,
+            isAssistantSuggested = isAssistantSuggested
+        )
 
-            history = history + MoveRecord(
-                move = pendingMyMove,
-                san = sanMy,
-                fenBefore = fenBeforeMy,
-                fenAfter = fenAfterMy,
-                capturedPiece = capMy,
-                movedColor = pos.turn,
-                isAssistantSuggested = true
+        val settings = settingsFlow.value
+        pendingAssessmentTarget = if (settings.enableBlunderDetection || settings.enableAccuracyComparison) {
+            PendingAssessmentTarget(
+                fenBefore = fenBefore,
+                fenAfter = fenAfter,
+                moveIndex = moveIndex,
+                playedUci = move.toUci(),
+                playedSan = san,
+                movedColor = movedColor
             )
-            pos = nextAfterMy
+        } else {
+            null
         }
 
-        val oppColor = pos.turn
-        val legalOpp = ChessRules.legalMoves(pos)
-        val fenBeforeOpp = ChessRules.toFen(pos)
-        val nextAfterOpp = ChessRules.applyMove(pos, opponentMove)
-        val fenAfterOpp = ChessRules.toFen(nextAfterOpp)
-        val sanOpp = ChessRules.toSan(pos, opponentMove, legalOpp, nextAfterOpp)
-        val capOpp = extractCapturedPiece(pos, opponentMove)
-        incrementRepetition(nextAfterOpp)
-
-        val oppRecordIndex = history.size
-        val newHistory = history + MoveRecord(
-            move = opponentMove,
-            san = sanOpp,
-            fenBefore = fenBeforeOpp,
-            fenAfter = fenAfterOpp,
-            capturedPiece = capOpp,
-            movedColor = oppColor,
-            isAssistantSuggested = false
-        )
-
-        pendingAssessmentTarget = PendingAssessmentTarget(
-            fenBeforeLookup = evalLookupFen,
-            fenAfterTarget = fenAfterOpp,
-            moveIndex = oppRecordIndex,
-            playedUci = opponentMove.toUci(),
-            playedSan = sanOpp,
-            movedColor = oppColor
-        )
-
-        val status = ChessRules.evaluateStatus(nextAfterOpp, positionCounts)
-        val (capW, capB, adv) = computeCapturesAndAdvantage(current.initialFen, nextAfterOpp, newHistory)
+        val status = ChessRules.evaluateStatus(nextPos, positionCounts)
+        val (capW, capB, adv) = computeCapturesAndAdvantage(current.initialFen, nextPos, newHistory)
 
         _hintMessage.value = null
         _gameState.value = current.copy(
-            position = nextAfterOpp,
-            fen = fenAfterOpp,
+            position = nextPos,
+            fen = fenAfter,
             moveHistory = newHistory,
             selectedSquare = null,
             legalTargetsForSelected = emptySet(),
             gameStatus = status,
             pendingPromotion = null,
-            lastMove = opponentMove,
+            lastMove = move,
             capturedByWhite = capW,
             capturedByBlack = capB,
             materialAdvantageWhite = adv
         )
 
-        if (isGameTerminal(status)) {
-            engine.stopAnalysis()
-        } else {
-            triggerAnalysisIfMyTurn()
+        persistCurrentGame()
+        triggerAnalysisIfNeeded()
+    }
+
+    private fun persistCurrentGame() {
+        val store = autoGameStore ?: return
+        val state = _gameState.value
+        val snapshot = PersistedGameSnapshot(
+            myColor = state.myColor,
+            initialFen = state.initialFen,
+            movesUci = state.moveHistory.map { it.move.toUci() },
+            assistantFlags = state.moveHistory.map { it.isAssistantSuggested },
+            updatedAtMillis = System.currentTimeMillis()
+        )
+        scope.launch { store.saveSnapshot(snapshot) }
+    }
+
+    private fun restoreSnapshotInternal(snapshot: PersistedGameSnapshot): Boolean {
+        val startParsed = ChessRules.validateAndParseFen(snapshot.initialFen)
+            as? ChessRules.FenValidationResult.Valid ?: return false
+
+        positionCounts.clear()
+        positionEvaluations.clear()
+        pendingAssessmentTarget = null
+
+        var pos = startParsed.position
+        positionCounts[pos.repetitionKey()] = 1
+        val rebuiltHistory = mutableListOf<MoveRecord>()
+
+        for ((index, uci) in snapshot.movesUci.withIndex()) {
+            val move = ChessRules.parseUciMove(pos, uci) ?: break
+            val legal = ChessRules.legalMoves(pos)
+            val fenBefore = ChessRules.toFen(pos)
+            val next = ChessRules.applyMove(pos, move)
+            val fenAfter = ChessRules.toFen(next)
+            val san = ChessRules.toSan(pos, move, legal, next)
+            val captured = extractCapturedPiece(pos, move)
+            incrementRepetition(next)
+            rebuiltHistory += MoveRecord(
+                move = move,
+                san = san,
+                fenBefore = fenBefore,
+                fenAfter = fenAfter,
+                capturedPiece = captured,
+                movedColor = pos.turn,
+                isAssistantSuggested = snapshot.assistantFlags.getOrElse(index) { false }
+            )
+            pos = next
         }
+
+        val status = ChessRules.evaluateStatus(pos, positionCounts)
+        val (capW, capB, adv) = computeCapturesAndAdvantage(snapshot.initialFen, pos, rebuiltHistory)
+        _gameState.value = ChessGameState(
+            myColor = snapshot.myColor,
+            initialFen = snapshot.initialFen,
+            position = pos,
+            fen = ChessRules.toFen(pos),
+            moveHistory = rebuiltHistory,
+            gameStatus = status,
+            lastMove = rebuiltHistory.lastOrNull()?.move,
+            capturedByWhite = capW,
+            capturedByBlack = capB,
+            materialAdvantageWhite = adv
+        )
+        return true
     }
 
     private fun recordEvaluationAndAssessMove(analysis: EngineAnalysis) {
+        val settings = settingsFlow.value
+        val needsAssessments = settings.enableBlunderDetection || settings.enableAccuracyComparison
+        if (!needsAssessments) return
+
         val stored = StoredPositionEval(
             cpScoreWhite = analysis.cpScoreWhite,
             mateInMovesWhite = analysis.mateInMovesWhite,
             bestMoveUci = analysis.bestMoveUci,
-            bestMoveSan = analysis.bestMoveSan,
-            expectedReplyUci = analysis.pvUci.getOrNull(1),
-            expectedReplySan = analysis.pvSan.getOrNull(1)
+            bestMoveSan = analysis.bestMoveSan
         )
         positionEvaluations[analysis.fen] = stored
         if (positionEvaluations.size > 120) {
@@ -770,34 +647,19 @@ class ShadowChessController(
             if (firstKey != null) positionEvaluations.remove(firstKey)
         }
 
-        val settings = settingsFlow.value
-        if (!settings.enableBlunderDetection && !settings.enableAccuracyComparison) return
-
         val target = pendingAssessmentTarget ?: return
-        if (analysis.fen != target.fenAfterTarget) return
+        if (analysis.fen != target.fenAfter) return
         if (!analysis.isComplete && analysis.depth < settings.searchDepth.coerceAtMost(6)) return
 
-        val evalBefore = positionEvaluations[target.fenBeforeLookup] ?: return
-        val current = _gameState.value
-        val prevRecord = current.moveHistory.getOrNull(target.moveIndex - 1)
-        val expectedBestUci = if (prevRecord != null && prevRecord.isAssistantSuggested) {
-            evalBefore.expectedReplyUci
-        } else {
-            evalBefore.bestMoveUci
-        }
-        val expectedBestSan = if (prevRecord != null && prevRecord.isAssistantSuggested) {
-            evalBefore.expectedReplySan
-        } else {
-            evalBefore.bestMoveSan
-        }
+        val evalBefore = positionEvaluations[target.fenBefore] ?: return
 
         val assessment = ChessAnalysisInsights.evaluateMoveQuality(
             playedUci = target.playedUci,
             playedSan = target.playedSan,
             evalBeforeWhiteCp = evalBefore.cpScoreWhite,
             evalBeforeMateWhite = evalBefore.mateInMovesWhite,
-            expectedBestUci = expectedBestUci,
-            expectedBestSan = expectedBestSan,
+            expectedBestUci = evalBefore.bestMoveUci,
+            expectedBestSan = evalBefore.bestMoveSan,
             evalAfterWhiteCp = analysis.cpScoreWhite,
             evalAfterMateWhite = analysis.mateInMovesWhite,
             movedColor = target.movedColor,
@@ -823,9 +685,7 @@ class ShadowChessController(
         val rec = current.moveHistory[lastIdx]
         val prevAss = rec.assessment ?: return
         val evalAfter = positionEvaluations[rec.fenAfter] ?: return
-        val lookupFen = current.moveHistory.getOrNull(lastIdx - 1)
-            ?.takeIf { it.isAssistantSuggested }?.fenBefore ?: rec.fenBefore
-        val evalBefore = positionEvaluations[lookupFen] ?: return
+        val evalBefore = positionEvaluations[rec.fenBefore] ?: return
 
         val updated = ChessAnalysisInsights.evaluateMoveQuality(
             playedUci = prevAss.playedUci,
@@ -848,23 +708,32 @@ class ShadowChessController(
         }
     }
 
-    private fun triggerAnalysisIfMyTurn(
+    private fun triggerAnalysisIfNeeded(
         depthOverride: Int? = null,
-        multiPvOverride: Int? = null
+        multiPvOverride: Int? = null,
+        blunderOverride: Boolean? = null,
+        accuracyOverride: Boolean? = null
     ) {
         val state = _gameState.value
         if (isGameTerminal(state.gameStatus)) {
             engine.stopAnalysis()
             return
         }
-        if (state.position.turn != state.myColor) {
-            engine.stopAnalysis()
-            return
-        }
         val currentSettings = settingsFlow.value
         val depth = depthOverride ?: currentSettings.searchDepth
-        val multiPv = multiPvOverride ?: if (currentSettings.enableTop3Moves) 3 else 1
-        engine.analyzePosition(state.position, depth, multiPv)
+        val isMyTurn = state.position.turn == state.myColor
+        val blunderEnabled = blunderOverride ?: currentSettings.enableBlunderDetection
+        val accuracyEnabled = accuracyOverride ?: currentSettings.enableAccuracyComparison
+        val needsOpponentEval = blunderEnabled || accuracyEnabled
+
+        if (isMyTurn) {
+            val multiPv = multiPvOverride ?: if (currentSettings.enableTop3Moves) 3 else 1
+            engine.analyzePosition(state.position, depth, multiPv)
+        } else if (needsOpponentEval) {
+            engine.analyzePosition(state.position, depth, 1)
+        } else {
+            engine.stopAnalysis()
+        }
     }
 
     private fun extractCapturedPiece(pos: ChessPosition, move: ChessMove): ChessPiece? = when {
@@ -928,10 +797,3 @@ class ShadowChessController(
             status == GameStatus.DRAW_INSUFFICIENT_MATERIAL ||
             status == GameStatus.DRAW_THREEFOLD
 }
-
-private data class Quad<A, B, C, D>(
-    val first: A,
-    val second: B,
-    val third: C,
-    val fourth: D
-)

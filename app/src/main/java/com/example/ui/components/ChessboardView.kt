@@ -94,8 +94,9 @@ fun InteractiveChessboard(
     val touchSlop = LocalViewConfiguration.current.touchSlop
 
     // Precompute best-move arrow endpoints without calling ChessRules.toFen in draw/composition
-    val matchingAnalysis = remember(analysis, gameState.fen) {
-        analysis?.takeIf { it.fen == gameState.fen }
+    val isMyTurn = gameState.position.turn == gameState.myColor
+    val matchingAnalysis = remember(analysis, gameState.fen, isMyTurn) {
+        if (!isMyTurn) null else analysis?.takeIf { it.fen == gameState.fen }
     }
     val bestFromSquare = remember(matchingAnalysis, showBestMoveArrow) {
         if (!showBestMoveArrow || matchingAnalysis == null) null
@@ -436,7 +437,7 @@ private fun PromotionPickerOverlay(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Opponent Pawn Promotion",
+                    text = "${if (promotion.color == com.example.chess.PieceColor.WHITE) "White" else "Black"} Pawn Promotion",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )

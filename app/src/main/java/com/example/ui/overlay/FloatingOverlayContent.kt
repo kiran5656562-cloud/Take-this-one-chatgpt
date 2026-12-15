@@ -80,6 +80,7 @@ fun FloatingOverlayContent(
     onSelectPromotion: (PieceType) -> Unit,
     onCancelPromotion: () -> Unit,
     onSelectMyColor: (PieceColor) -> Unit,
+    onPlayBestMove: () -> Unit = {},
     onUndo: () -> Unit,
     onReset: () -> Unit,
     onRetryEngine: () -> Unit,
@@ -110,6 +111,7 @@ fun FloatingOverlayContent(
             onSelectPromotion = onSelectPromotion,
             onCancelPromotion = onCancelPromotion,
             onSelectMyColor = onSelectMyColor,
+            onPlayBestMove = onPlayBestMove,
             onUndo = onUndo,
             onReset = onReset,
             onRetryEngine = onRetryEngine,
@@ -247,6 +249,7 @@ private fun ExpandedFloatingPanel(
     onSelectPromotion: (PieceType) -> Unit,
     onCancelPromotion: () -> Unit,
     onSelectMyColor: (PieceColor) -> Unit,
+    onPlayBestMove: () -> Unit,
     onUndo: () -> Unit,
     onReset: () -> Unit,
     onRetryEngine: () -> Unit,
@@ -438,6 +441,7 @@ private fun ExpandedFloatingPanel(
                 showAccuracyComparison = uiState.settings.enableAccuracyComparison,
                 lastMoveAssessment = uiState.lastMoveAssessment,
                 compact = true,
+                onPlayBestMove = onPlayBestMove,
                 onRetryEngine = onRetryEngine
             )
 

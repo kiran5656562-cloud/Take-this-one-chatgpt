@@ -1,0 +1,5 @@
+# Local development secrets for `wrangler dev` (never commit `.dev.vars` with real tokens)
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_WEBHOOK_SECRET=
+KEY_HASH_PEPPER=
+ADMIN_SECRET=

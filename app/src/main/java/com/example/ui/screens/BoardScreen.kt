@@ -19,17 +19,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import com.example.FenImportOutcome
 import com.example.ShadowChessUiState
 import com.example.chess.PieceColor
 import com.example.chess.PieceType
@@ -37,12 +32,9 @@ import com.example.chess.Square
 import com.example.ui.components.BoardControlsRow
 import com.example.ui.components.CapturedAdvantagePanel
 import com.example.ui.components.EngineAnalysisCard
-import com.example.ui.components.FenAndSaveToolbar
-import com.example.ui.components.FenImportDialog
 import com.example.ui.components.InteractiveChessboard
 import com.example.ui.components.MoveHistoryStrip
 import com.example.ui.components.OpeningBadge
-import com.example.ui.components.SavedGamesDialog
 import com.example.ui.components.TurnAndStatusBar
 import com.example.ui.theme.CharcoalDeep
 
@@ -55,20 +47,13 @@ fun BoardScreen(
     onSelectPromotion: (PieceType) -> Unit,
     onCancelPromotion: () -> Unit,
     onSelectMyColor: (PieceColor) -> Unit,
+    onPlayBestMove: () -> Unit,
     onUndo: () -> Unit,
     onReset: () -> Unit,
     onRetryEngine: () -> Unit,
     onLaunchOverlay: () -> Unit,
-    onImportFen: (String) -> FenImportOutcome,
-    onSaveGame: (String) -> Boolean,
-    onLoadGame: (String) -> Boolean,
-    onRenameGame: (String, String) -> Unit,
-    onDeleteGame: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var showFenDialog by remember { mutableStateOf(false) }
-    var showSavedDialog by remember { mutableStateOf(false) }
-
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -135,6 +120,7 @@ fun BoardScreen(
                 showBlunderDetection = uiState.settings.enableBlunderDetection,
                 showAccuracyComparison = uiState.settings.enableAccuracyComparison,
                 lastMoveAssessment = uiState.lastMoveAssessment,
+                onPlayBestMove = onPlayBestMove,
                 onRetryEngine = onRetryEngine
             )
 
@@ -163,42 +149,7 @@ fun BoardScreen(
                 }
             }
 
-            FenAndSaveToolbar(
-                currentFen = uiState.game.fen,
-                enableFenTools = uiState.settings.enableFenImportExport,
-                enableSaveSlots = uiState.settings.enableGameSaveSlots,
-                savedCount = uiState.savedGames.size,
-                onOpenFenImport = { showFenDialog = true },
-                onOpenSavedGames = { showSavedDialog = true }
-            )
-
             Spacer(modifier = Modifier.height(8.dp))
         }
-    }
-
-    if (showFenDialog && uiState.settings.enableFenImportExport) {
-        FenImportDialog(
-            currentFen = uiState.game.fen,
-            onImportFen = onImportFen,
-            onDismiss = { showFenDialog = false }
-        )
-    }
-
-    if (showSavedDialog && uiState.settings.enableGameSaveSlots) {
-        val suggestedName = uiState.detectedOpening?.fullTitle
-            ?: if (uiState.game.moveHistory.isNotEmpty()) {
-                "Game (${uiState.game.moveHistory.size} ply)"
-            } else {
-                "Saved Position"
-            }
-        SavedGamesDialog(
-            savedGames = uiState.savedGames,
-            suggestedName = suggestedName,
-            onSaveCurrent = onSaveGame,
-            onLoadGame = onLoadGame,
-            onRenameGame = onRenameGame,
-            onDeleteGame = onDeleteGame,
-            onDismiss = { showSavedDialog = false }
-        )
     }
 }

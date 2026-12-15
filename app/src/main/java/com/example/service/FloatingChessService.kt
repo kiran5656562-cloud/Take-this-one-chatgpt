@@ -29,6 +29,7 @@ import com.example.MainActivity
 import com.example.R
 import com.example.ShadowChessApp
 import com.example.ShadowChessController
+import com.example.licensing.LicenseManager
 import com.example.ui.overlay.FloatingOverlayContent
 import com.example.ui.theme.ShadowChessTheme
 import kotlin.math.roundToInt
@@ -67,7 +68,7 @@ class FloatingChessService : Service() {
             }
         }
 
-        if (!Settings.canDrawOverlays(this)) {
+        if (!Settings.canDrawOverlays(this) || !LicenseManager.createDefault(this).isCurrentlyPermittedOffline()) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -144,6 +145,7 @@ class FloatingChessService : Service() {
                         onSelectPromotion = controller::selectPromotion,
                         onCancelPromotion = controller::cancelPromotion,
                         onSelectMyColor = controller::selectMyColor,
+                        onPlayBestMove = controller::playBestMove,
                         onUndo = controller::undoMove,
                         onReset = controller::resetBoard,
                         onRetryEngine = controller::retryEngine,

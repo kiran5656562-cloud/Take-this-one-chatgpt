@@ -7,10 +7,10 @@ import com.example.chess.PieceColor
 import com.example.chess.Square
 import com.example.data.AssistantSettings
 import com.example.data.AssistantSettingsStore
+import com.example.data.AutoGameStateStore
 import com.example.data.BlunderSensitivity
 import com.example.data.BoardThemeId
-import com.example.data.SavedGameSlot
-import com.example.data.SavedGamesStore
+import com.example.data.PersistedGameSnapshot
 import com.example.engine.CandidateMove
 import com.example.engine.ChessEngineClient
 import com.example.engine.EngineAnalysis
@@ -84,33 +84,19 @@ private class InMemorySettingsStore : AssistantSettingsStore {
     override suspend fun setEnableAccuracyComparison(enabled: Boolean) {
         _settings.update { it.copy(enableAccuracyComparison = enabled) }
     }
-
-    override suspend fun setEnableFenImportExport(enabled: Boolean) {
-        _settings.update { it.copy(enableFenImportExport = enabled) }
-    }
-
-    override suspend fun setEnableGameSaveSlots(enabled: Boolean) {
-        _settings.update { it.copy(enableGameSaveSlots = enabled) }
-    }
 }
 
-private class InMemorySavedGamesStore : SavedGamesStore {
-    private val _slots = MutableStateFlow<List<SavedGameSlot>>(emptyList())
-    override val savedGamesFlow: StateFlow<List<SavedGameSlot>> = _slots.asStateFlow()
+private class InMemoryAutoGameStore : AutoGameStateStore {
+    var currentSnapshot: PersistedGameSnapshot? = null
 
-    override suspend fun saveSlot(slot: SavedGameSlot) {
-        _slots.value = (_slots.value.filterNot { it.id == slot.id } + slot)
-            .sortedByDescending { it.updatedAtMillis }
+    override fun loadSnapshot(): PersistedGameSnapshot? = currentSnapshot
+
+    override suspend fun saveSnapshot(snapshot: PersistedGameSnapshot) {
+        currentSnapshot = snapshot
     }
 
-    override suspend fun renameSlot(id: String, newName: String) {
-        _slots.value = _slots.value.map {
-            if (it.id == id) it.copy(name = newName.trim()) else it
-        }
-    }
-
-    override suspend fun deleteSlot(id: String) {
-        _slots.value = _slots.value.filterNot { it.id == id }
+    override suspend fun clearSnapshot() {
+        currentSnapshot = null
     }
 }
 
@@ -198,153 +184,190 @@ private class RecordingEngineClient : ChessEngineClient {
 class ShadowChessControllerTest {
 
     @Test
-    fun playingAsWhiteNeverAutoExecutesMyMoveAndAcceptsOnlyOpponentMoves() {
+    fun advancedFeaturesDefaultToOffOnFreshInstallAndDoNotConsumeExtraResources() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val engine = RecordingEngineClient()
         val settings = InMemorySettingsStore()
-        val controller = ShadowChessController(engine, settings, scope, InMemorySavedGamesStore(), Dispatchers.Unconfined)
+        val autoStore = InMemoryAutoGameStore()
+        val controller = ShadowChessController(engine, settings, scope, autoStore, Dispatchers.Unconfined)
 
-        // Default: myColor = White, locked at bottom (isBoardFlipped = false), Top 3 enabled
+        val s = controller.uiState.value.settings
+        assertFalse(s.enableTop3Moves)
+        assertFalse(s.enableOpeningDetector)
+        assertFalse(s.enableThreatDetection)
+        assertFalse(s.enableBlunderDetection)
+        assertFalse(s.enableCapturedAdvantagePanel)
+        assertFalse(s.enableAccuracyComparison)
+        assertFalse(s.enableMoveExplanations)
+
+        // Stockfish uses MultiPV 1 when Top 3 is OFF
+        assertEquals(1, engine.lastRequestedMultiPv)
+        assertTrue(controller.uiState.value.engineAnalysis?.candidateMoves.orEmpty().isEmpty())
+        assertNull(controller.uiState.value.detectedOpening)
+        assertTrue(controller.uiState.value.detectedThreats.isEmpty())
+        assertNull(controller.uiState.value.recommendedMoveExplanation)
+
+        // Making a White move switches to opponent's turn: Stockfish stops instead of wasting opponent-turn search
+        val stopBefore = engine.stopCount
+        controller.onPieceDropped(Square.fromAlgebraic("d2")!!, Square.fromAlgebraic("d4")!!)
+        assertTrue(engine.stopCount > stopBefore)
+    }
+
+    @Test
+    fun whiteWorkflowAllowsAnyLegalMoveOrPlayBestWithoutForcingBestMove() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val engine = RecordingEngineClient()
+        val settings = InMemorySettingsStore()
+        val autoStore = InMemoryAutoGameStore()
+        val controller = ShadowChessController(engine, settings, scope, autoStore, Dispatchers.Unconfined)
+
+        // Default White: White makes the first move; orientation locked to bottom
         assertEquals(PieceColor.WHITE, controller.uiState.value.game.myColor)
-        assertEquals(PieceColor.BLACK, controller.uiState.value.game.opponentColor)
         assertFalse(controller.uiState.value.game.isBoardFlipped)
+        assertEquals("e2e4", controller.uiState.value.engineAnalysis?.bestMoveUci)
+
+        // User chooses their OWN legal move (d2 -> d4) instead of Stockfish's e2e4 recommendation
+        assertTrue(controller.canInteractPieceAt(Square.fromAlgebraic("d2")!!))
+        controller.onPieceDropped(Square.fromAlgebraic("d2")!!, Square.fromAlgebraic("d4")!!)
+        assertEquals(1, controller.uiState.value.game.moveHistory.size)
+        assertEquals("d4", controller.uiState.value.game.moveHistory[0].san)
+        assertFalse(controller.uiState.value.game.moveHistory[0].isAssistantSuggested)
+        assertEquals(PieceColor.BLACK, controller.uiState.value.game.position.turn)
+
+        // Enter opponent's Black reply manually (d7 -> d5)
+        assertTrue(controller.canInteractPieceAt(Square.fromAlgebraic("d7")!!))
+        controller.onSquareTapped(Square.fromAlgebraic("d7")!!)
+        controller.onSquareTapped(Square.fromAlgebraic("d5")!!)
+        assertEquals(2, controller.uiState.value.game.moveHistory.size)
+        assertEquals(PieceColor.WHITE, controller.uiState.value.game.position.turn)
+
+        // On White's next turn, tap Play Best
+        assertNotNull(controller.uiState.value.engineAnalysis)
+        controller.playBestMove()
+        assertEquals(3, controller.uiState.value.game.moveHistory.size)
+        assertTrue(controller.uiState.value.game.moveHistory[2].isAssistantSuggested)
+        assertEquals(PieceColor.BLACK, controller.uiState.value.game.position.turn)
+
+        // Single-ply undo restores to before Play Best
+        controller.undoMove()
+        assertEquals(2, controller.uiState.value.game.moveHistory.size)
+        assertEquals(PieceColor.WHITE, controller.uiState.value.game.position.turn)
+    }
+
+    @Test
+    fun blackWorkflowWaitsForWhiteOpponentMoveThenAllowsPlayBestOrManualLegalMove() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val engine = RecordingEngineClient()
+        val settings = InMemorySettingsStore()
+        val autoStore = InMemoryAutoGameStore()
+        val controller = ShadowChessController(engine, settings, scope, autoStore, Dispatchers.Unconfined)
+
+        controller.selectMyColor(PieceColor.BLACK)
+        assertEquals(PieceColor.BLACK, controller.uiState.value.game.myColor)
+        assertTrue(controller.uiState.value.game.isBoardFlipped)
+        assertEquals(PieceColor.WHITE, controller.uiState.value.game.position.turn)
+        assertTrue(controller.canInteractPieceAt(Square.fromAlgebraic("e2")!!))
+
+        // Play Best is ignored on opponent's turn
+        controller.playBestMove()
+        assertEquals(0, controller.uiState.value.game.moveHistory.size)
+
+        // Enter opponent's White opening move (e2 -> e4)
+        controller.onPieceDropped(Square.fromAlgebraic("e2")!!, Square.fromAlgebraic("e4")!!)
+        assertEquals(1, controller.uiState.value.game.moveHistory.size)
+        assertEquals(PieceColor.BLACK, controller.uiState.value.game.position.turn)
+        assertNotNull(controller.uiState.value.engineAnalysis)
+
+        // Black can either tap Play Best or move any legal Black piece (e.g. c7 -> c5)
+        controller.onPieceDropped(Square.fromAlgebraic("c7")!!, Square.fromAlgebraic("c5")!!)
+        assertEquals(2, controller.uiState.value.game.moveHistory.size)
+        assertEquals("c5", controller.uiState.value.game.moveHistory[1].san)
+        assertEquals(PieceColor.WHITE, controller.uiState.value.game.position.turn)
+        assertTrue(controller.uiState.value.game.isBoardFlipped)
+    }
+
+    @Test
+    fun automaticGamePersistenceRestoresColorMovesAndCapturedPiecesAcrossRestart() {
+        val scope1 = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val autoStore = InMemoryAutoGameStore()
+        val c1 = ShadowChessController(
+            RecordingEngineClient(),
+            InMemorySettingsStore(),
+            scope1,
+            autoStore,
+            Dispatchers.Unconfined
+        )
+
+        c1.selectMyColor(PieceColor.BLACK)
+        c1.onPieceDropped(Square.fromAlgebraic("e2")!!, Square.fromAlgebraic("e4")!!)
+        c1.onPieceDropped(Square.fromAlgebraic("d7")!!, Square.fromAlgebraic("d5")!!)
+        c1.onPieceDropped(Square.fromAlgebraic("e4")!!, Square.fromAlgebraic("d5")!!) // White captures d5 pawn
+        assertEquals(3, c1.uiState.value.game.moveHistory.size)
+        assertEquals(1, c1.uiState.value.game.capturedByWhite.size)
+        assertEquals(1, c1.uiState.value.game.materialAdvantageWhite)
+
+        // Simulate app closure / crash / reboot: create new controller using the same persisted store
+        val scope2 = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val c2 = ShadowChessController(
+            RecordingEngineClient(),
+            InMemorySettingsStore(),
+            scope2,
+            autoStore,
+            Dispatchers.Unconfined
+        )
+
+        assertEquals(PieceColor.BLACK, c2.uiState.value.game.myColor)
+        assertTrue(c2.uiState.value.game.isBoardFlipped)
+        assertEquals(3, c2.uiState.value.game.moveHistory.size)
+        assertEquals(listOf("e4", "d5", "exd5"), c2.uiState.value.game.moveHistory.map { it.san })
+        assertEquals(1, c2.uiState.value.game.capturedByWhite.size)
+        assertEquals(1, c2.uiState.value.game.materialAdvantageWhite)
+        assertEquals(c1.uiState.value.game.fen, c2.uiState.value.game.fen)
+    }
+
+    @Test
+    fun enabledAdvancedFeaturesWorkProperlyAndDetectBlunders() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val engine = RecordingEngineClient()
+        val settings = InMemorySettingsStore()
+        val controller = ShadowChessController(engine, settings, scope, InMemoryAutoGameStore(), Dispatchers.Unconfined)
+
+        controller.updateEnableTop3Moves(true)
+        controller.updateEnableOpeningDetector(true)
+        controller.updateEnableThreatDetection(true)
+        controller.updateEnableBlunderDetection(true)
+        controller.updateEnableMoveExplanations(true)
+        controller.updateEnableAccuracyComparison(true)
+        controller.updateEnableCapturedAdvantagePanel(true)
+
         assertEquals(3, engine.lastRequestedMultiPv)
         assertEquals(3, controller.uiState.value.engineAnalysis?.candidateMoves?.size)
 
-        // User cannot touch or move White's own pieces
-        assertFalse(controller.canInteractPieceAt(Square.fromAlgebraic("e2")!!))
-        controller.onSquareTapped(Square.fromAlgebraic("e2")!!)
-        assertNull(controller.uiState.value.game.selectedSquare)
-        controller.onPieceDropped(Square.fromAlgebraic("d2")!!, Square.fromAlgebraic("d4")!!)
-        assertEquals(0, controller.uiState.value.game.moveHistory.size)
-
-        // User enters ONLY Black's reply (c7 -> c5); trigger a significant eval drop (+260cp) to verify blunder detection
+        // White plays e2->e4 (+30cp), then Black plays g7->g5 (+290cp loss = Blunder at Standard 200cp)
+        controller.onPieceDropped(Square.fromAlgebraic("e2")!!, Square.fromAlgebraic("e4")!!)
         engine.nextEvalWhiteCp = 290
-        assertTrue(controller.canInteractPieceAt(Square.fromAlgebraic("c7")!!))
-        controller.onSquareTapped(Square.fromAlgebraic("c7")!!)
-        assertTrue(Square.fromAlgebraic("c5")!! in controller.uiState.value.game.legalTargetsForSelected)
-        controller.onSquareTapped(Square.fromAlgebraic("c5")!!)
+        controller.onPieceDropped(Square.fromAlgebraic("g7")!!, Square.fromAlgebraic("g5")!!)
 
-        val history = controller.uiState.value.game.moveHistory
-        assertEquals(2, history.size)
-        assertTrue(history[0].isAssistantSuggested)
-        assertFalse(history[1].isAssistantSuggested)
-        assertEquals("c5", history[1].san)
-        assertFalse(controller.uiState.value.game.isBoardFlipped)
-
-        // Blunder & accuracy assessment detected + Opening detected (Sicilian Defense)
         val assessment = controller.uiState.value.lastMoveAssessment
         assertNotNull(assessment)
         assertEquals(MoveQuality.BLUNDER, assessment!!.quality)
-        assertEquals("Sicilian Defense", controller.uiState.value.detectedOpening?.name)
 
         // Adjusting sensitivity to Relaxed (320cp) downgrades a 260cp loss to Mistake
         controller.updateBlunderSensitivity(BlunderSensitivity.RELAXED)
         assertEquals(MoveQuality.MISTAKE, controller.uiState.value.lastMoveAssessment?.quality)
-
-        // Paired undo returns cleanly to start position
-        controller.undoMove()
-        assertEquals(0, controller.uiState.value.game.moveHistory.size)
-        assertEquals(ChessRules.INITIAL_FEN, controller.uiState.value.game.fen)
     }
 
     @Test
-    fun playingAsBlackLocksBlackAtBottomWaitsForWhiteOpponentMoveAndResetsOnColorChange() {
+    fun engineErrorStillAllowsManualMovesAndRecoversOnRetry() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val engine = RecordingEngineClient()
         val settings = InMemorySettingsStore()
-        val controller = ShadowChessController(engine, settings, scope, InMemorySavedGamesStore(), Dispatchers.Unconfined)
-
-        val initialAnalyzeCount = engine.analyzedFens.size
-        controller.selectMyColor(PieceColor.BLACK)
-
-        assertEquals(PieceColor.BLACK, controller.uiState.value.game.myColor)
-        assertTrue(controller.uiState.value.game.isBoardFlipped)
-        assertEquals(0, controller.uiState.value.game.moveHistory.size)
-        assertEquals(initialAnalyzeCount, engine.analyzedFens.size)
-
-        // Enter opponent (White) move e2 -> e4
-        controller.onPieceDropped(Square.fromAlgebraic("e2")!!, Square.fromAlgebraic("e4")!!)
-        assertEquals(1, controller.uiState.value.game.moveHistory.size)
-        assertEquals("e4", controller.uiState.value.game.moveHistory[0].san)
-        assertEquals(PieceColor.BLACK, controller.uiState.value.game.position.turn)
-        assertTrue(controller.uiState.value.game.isBoardFlipped)
-        assertNotNull(controller.uiState.value.recommendedMoveExplanation)
-
-        // Next White opponent move (g1 -> f3) commits Black's suggested move + Nf3
-        controller.onPieceDropped(Square.fromAlgebraic("g1")!!, Square.fromAlgebraic("f3")!!)
-        assertEquals(3, controller.uiState.value.game.moveHistory.size)
-        assertTrue(controller.uiState.value.game.isBoardFlipped)
-
-        // Switching color resets board completely
-        controller.selectMyColor(PieceColor.WHITE)
-        assertEquals(PieceColor.WHITE, controller.uiState.value.game.myColor)
-        assertFalse(controller.uiState.value.game.isBoardFlipped)
-        assertEquals(0, controller.uiState.value.game.moveHistory.size)
-    }
-
-    @Test
-    fun fenImportAndSavedGameSlotsAndFeatureTogglesWorkProperly() {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val engine = RecordingEngineClient()
-        val settings = InMemorySettingsStore()
-        val savedStore = InMemorySavedGamesStore()
-        val controller = ShadowChessController(engine, settings, scope, savedStore, Dispatchers.Unconfined)
-
-        // Invalid FEN is rejected cleanly
-        val invalidRes = controller.importFen("8/8/8/8/8/8/8/8 w - - 0 1")
-        assertTrue(invalidRes is FenImportOutcome.Invalid)
-
-        // Valid FEN loads and computes board material advantage (White up a Rook +5)
-        val validFen = "4k3/8/8/8/8/8/8/4K2R w K - 0 1"
-        assertEquals(FenImportOutcome.Success, controller.importFen(validFen))
-        assertEquals(5, controller.uiState.value.game.materialAdvantageWhite)
-        assertEquals(validFen, controller.uiState.value.game.fen)
-
-        // Save, rename, reset, reopen, and delete saved slot
-        assertTrue(controller.saveCurrentGame("Rook Endgame"))
-        assertEquals(1, controller.uiState.value.savedGames.size)
-        val slotId = controller.uiState.value.savedGames.first().id
-
-        controller.renameSavedGame(slotId, "Renamed Rook Endgame")
-        assertEquals("Renamed Rook Endgame", controller.uiState.value.savedGames.first().name)
-
-        controller.resetBoard()
-        assertEquals(ChessRules.INITIAL_FEN, controller.uiState.value.game.fen)
-
-        assertTrue(controller.loadSavedGame(slotId))
-        assertEquals(validFen, controller.uiState.value.game.fen)
-
-        controller.deleteSavedGame(slotId)
-        assertTrue(controller.uiState.value.savedGames.isEmpty())
-
-        // Disabling features turns off MultiPV 3 and hides insights without losing existing settings
-        controller.updateSearchDepth(16)
-        controller.updateBoardTheme(BoardThemeId.OBSIDIAN_GOLD)
-        controller.updateEnableTop3Moves(false)
-        assertEquals(1, engine.lastRequestedMultiPv)
-        controller.updateEnableMoveExplanations(false)
-        assertNull(controller.uiState.value.recommendedMoveExplanation)
-        controller.updateEnableThreatDetection(false)
-        assertTrue(controller.uiState.value.detectedThreats.isEmpty())
-        controller.updateEnableOpeningDetector(false)
-        assertNull(controller.uiState.value.detectedOpening)
-
-        // Existing settings remain intact
-        assertEquals(16, controller.uiState.value.settings.searchDepth)
-        assertEquals(BoardThemeId.OBSIDIAN_GOLD, controller.uiState.value.settings.boardTheme)
-    }
-
-    @Test
-    fun engineErrorPreventsFakeMovesAndRecoversOnRetry() {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val engine = RecordingEngineClient()
-        val settings = InMemorySettingsStore()
-        val controller = ShadowChessController(engine, settings, scope, InMemorySavedGamesStore(), Dispatchers.Unconfined)
+        val controller = ShadowChessController(engine, settings, scope, InMemoryAutoGameStore(), Dispatchers.Unconfined)
 
         engine.emitError("WASM init failed")
-        assertFalse(controller.canInteractPieceAt(Square.fromAlgebraic("c7")!!))
-        controller.onPieceDropped(Square.fromAlgebraic("c7")!!, Square.fromAlgebraic("c5")!!)
+        // Manual legal moves still work offline on the board
+        assertTrue(controller.canInteractPieceAt(Square.fromAlgebraic("e2")!!))
+        controller.playBestMove()
         assertEquals(0, controller.uiState.value.game.moveHistory.size)
         assertNotNull(controller.uiState.value.assistantHintMessage)
 

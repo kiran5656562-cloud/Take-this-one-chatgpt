@@ -67,15 +67,21 @@ class MainActivity : ComponentActivity() {
         val controller = (application as ShadowChessApp).controller
 
         setContent {
-            LicenseGate {
-                ShadowChessRoot(controller = controller)
+            LicenseGate { expiryText ->
+                ShadowChessRoot(
+                    controller = controller,
+                    licenseExpiryText = expiryText
+                )
             }
         }
     }
 }
 
 @Composable
-fun ShadowChessRoot(controller: ShadowChessController) {
+fun ShadowChessRoot(
+    controller: ShadowChessController,
+    licenseExpiryText: String? = null
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val uiState by controller.uiState.collectAsStateWithLifecycle()
@@ -217,6 +223,7 @@ fun ShadowChessRoot(controller: ShadowChessController) {
                         MainTab.HOME -> HomeScreen(
                             uiState = uiState,
                             hasOverlayPermission = hasOverlayPermission,
+                            licenseExpiryText = licenseExpiryText,
                             onStartOrStopOverlay = ::startOrStopOverlay,
                             onMinimizeOrRestoreOverlay = {
                                 val action = if (uiState.isOverlayMinimized) {
@@ -243,17 +250,6 @@ fun ShadowChessRoot(controller: ShadowChessController) {
                             onToggleMoveExplanations = controller::updateEnableMoveExplanations,
                             onToggleCapturedAdvantagePanel = controller::updateEnableCapturedAdvantagePanel,
                             onToggleAccuracyComparison = controller::updateEnableAccuracyComparison,
-                            onToggleFenImportExport = controller::updateEnableFenImportExport,
-                            onToggleGameSaveSlots = controller::updateEnableGameSaveSlots,
-                            onImportFen = controller::importFen,
-                            onSaveGame = controller::saveCurrentGame,
-                            onLoadGame = { slotId ->
-                                val loaded = controller.loadSavedGame(slotId)
-                                if (loaded) selectedTab = MainTab.BOARD
-                                loaded
-                            },
-                            onRenameGame = controller::renameSavedGame,
-                            onDeleteGame = controller::deleteSavedGame,
                             onRetryEngine = controller::retryEngine,
                             onAnalyzeNow = controller::analyzeNow
                         )
@@ -266,15 +262,11 @@ fun ShadowChessRoot(controller: ShadowChessController) {
                             onSelectPromotion = controller::selectPromotion,
                             onCancelPromotion = controller::cancelPromotion,
                             onSelectMyColor = controller::selectMyColor,
+                            onPlayBestMove = controller::playBestMove,
                             onUndo = controller::undoMove,
                             onReset = controller::resetBoard,
                             onRetryEngine = controller::retryEngine,
-                            onLaunchOverlay = ::startOrStopOverlay,
-                            onImportFen = controller::importFen,
-                            onSaveGame = controller::saveCurrentGame,
-                            onLoadGame = controller::loadSavedGame,
-                            onRenameGame = controller::renameSavedGame,
-                            onDeleteGame = controller::deleteSavedGame
+                            onLaunchOverlay = ::startOrStopOverlay
                         )
                     }
                 }

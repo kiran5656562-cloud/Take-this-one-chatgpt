@@ -78,16 +78,14 @@ data class AssistantSettings(
     val boardTheme: BoardThemeId = BoardThemeId.CLASSIC_EMERALD,
     val showCoordinates: Boolean = true,
     val showBestMoveArrow: Boolean = true,
-    val enableTop3Moves: Boolean = true,
-    val enableOpeningDetector: Boolean = true,
-    val enableThreatDetection: Boolean = true,
-    val enableBlunderDetection: Boolean = true,
+    val enableTop3Moves: Boolean = false,
+    val enableOpeningDetector: Boolean = false,
+    val enableThreatDetection: Boolean = false,
+    val enableBlunderDetection: Boolean = false,
     val blunderSensitivity: BlunderSensitivity = BlunderSensitivity.STANDARD,
-    val enableMoveExplanations: Boolean = true,
-    val enableCapturedAdvantagePanel: Boolean = true,
-    val enableAccuracyComparison: Boolean = true,
-    val enableFenImportExport: Boolean = true,
-    val enableGameSaveSlots: Boolean = true
+    val enableMoveExplanations: Boolean = false,
+    val enableCapturedAdvantagePanel: Boolean = false,
+    val enableAccuracyComparison: Boolean = false
 )
 
 interface AssistantSettingsStore {
@@ -105,8 +103,6 @@ interface AssistantSettingsStore {
     suspend fun setEnableMoveExplanations(enabled: Boolean)
     suspend fun setEnableCapturedAdvantagePanel(enabled: Boolean)
     suspend fun setEnableAccuracyComparison(enabled: Boolean)
-    suspend fun setEnableFenImportExport(enabled: Boolean)
-    suspend fun setEnableGameSaveSlots(enabled: Boolean)
 }
 
 class SettingsRepository(private val context: Context) : AssistantSettingsStore {
@@ -131,16 +127,14 @@ class SettingsRepository(private val context: Context) : AssistantSettingsStore 
             boardTheme = theme,
             showCoordinates = coords,
             showBestMoveArrow = arrow,
-            enableTop3Moves = prefs[KEY_ENABLE_TOP3] ?: true,
-            enableOpeningDetector = prefs[KEY_ENABLE_OPENING] ?: true,
-            enableThreatDetection = prefs[KEY_ENABLE_THREAT] ?: true,
-            enableBlunderDetection = prefs[KEY_ENABLE_BLUNDER] ?: true,
+            enableTop3Moves = prefs[KEY_ENABLE_TOP3] ?: false,
+            enableOpeningDetector = prefs[KEY_ENABLE_OPENING] ?: false,
+            enableThreatDetection = prefs[KEY_ENABLE_THREAT] ?: false,
+            enableBlunderDetection = prefs[KEY_ENABLE_BLUNDER] ?: false,
             blunderSensitivity = sensitivity,
-            enableMoveExplanations = prefs[KEY_ENABLE_EXPLANATIONS] ?: true,
-            enableCapturedAdvantagePanel = prefs[KEY_ENABLE_CAPTURED] ?: true,
-            enableAccuracyComparison = prefs[KEY_ENABLE_ACCURACY] ?: true,
-            enableFenImportExport = prefs[KEY_ENABLE_FEN] ?: true,
-            enableGameSaveSlots = prefs[KEY_ENABLE_SAVES] ?: true
+            enableMoveExplanations = prefs[KEY_ENABLE_EXPLANATIONS] ?: false,
+            enableCapturedAdvantagePanel = prefs[KEY_ENABLE_CAPTURED] ?: false,
+            enableAccuracyComparison = prefs[KEY_ENABLE_ACCURACY] ?: false
         )
     }
 
@@ -196,14 +190,6 @@ class SettingsRepository(private val context: Context) : AssistantSettingsStore 
         context.dataStore.edit { it[KEY_ENABLE_ACCURACY] = enabled }
     }
 
-    override suspend fun setEnableFenImportExport(enabled: Boolean) {
-        context.dataStore.edit { it[KEY_ENABLE_FEN] = enabled }
-    }
-
-    override suspend fun setEnableGameSaveSlots(enabled: Boolean) {
-        context.dataStore.edit { it[KEY_ENABLE_SAVES] = enabled }
-    }
-
     companion object {
         private val KEY_MY_COLOR = stringPreferencesKey("my_color")
         private val KEY_DEPTH = intPreferencesKey("search_depth")
@@ -218,7 +204,5 @@ class SettingsRepository(private val context: Context) : AssistantSettingsStore 
         private val KEY_ENABLE_EXPLANATIONS = booleanPreferencesKey("enable_move_explanations")
         private val KEY_ENABLE_CAPTURED = booleanPreferencesKey("enable_captured_advantage_panel")
         private val KEY_ENABLE_ACCURACY = booleanPreferencesKey("enable_accuracy_comparison")
-        private val KEY_ENABLE_FEN = booleanPreferencesKey("enable_fen_import_export")
-        private val KEY_ENABLE_SAVES = booleanPreferencesKey("enable_game_save_slots")
     }
 }

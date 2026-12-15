@@ -64,16 +64,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.FenImportOutcome
 import com.example.R
 import com.example.ShadowChessUiState
 import com.example.chess.PieceColor
 import com.example.data.BlunderSensitivity
 import com.example.data.BoardThemeId
 import com.example.engine.EngineStatus
-import com.example.ui.components.FenAndSaveToolbar
-import com.example.ui.components.FenImportDialog
-import com.example.ui.components.SavedGamesDialog
 import com.example.ui.theme.CharcoalCard
 import com.example.ui.theme.CharcoalDeep
 import com.example.ui.theme.CharcoalElevated
@@ -84,6 +80,7 @@ import kotlin.math.roundToInt
 fun HomeScreen(
     uiState: ShadowChessUiState,
     hasOverlayPermission: Boolean,
+    licenseExpiryText: String? = null,
     onStartOrStopOverlay: () -> Unit,
     onMinimizeOrRestoreOverlay: () -> Unit,
     onRequestOverlayPermission: () -> Unit,
@@ -101,19 +98,10 @@ fun HomeScreen(
     onToggleMoveExplanations: (Boolean) -> Unit,
     onToggleCapturedAdvantagePanel: (Boolean) -> Unit,
     onToggleAccuracyComparison: (Boolean) -> Unit,
-    onToggleFenImportExport: (Boolean) -> Unit,
-    onToggleGameSaveSlots: (Boolean) -> Unit,
-    onImportFen: (String) -> FenImportOutcome,
-    onSaveGame: (String) -> Boolean,
-    onLoadGame: (String) -> Boolean,
-    onRenameGame: (String, String) -> Unit,
-    onDeleteGame: (String) -> Unit,
     onRetryEngine: () -> Unit,
     onAnalyzeNow: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var showFenDialog by remember { mutableStateOf(false) }
-    var showSavedDialog by remember { mutableStateOf(false) }
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -135,6 +123,7 @@ fun HomeScreen(
                 HeroBannerCard(
                     uiState = uiState,
                     hasOverlayPermission = hasOverlayPermission,
+                    licenseExpiryText = licenseExpiryText,
                     onStartOrStopOverlay = onStartOrStopOverlay,
                     onMinimizeOrRestoreOverlay = onMinimizeOrRestoreOverlay,
                     onOpenPracticeBoard = onOpenPracticeBoard
@@ -193,55 +182,14 @@ fun HomeScreen(
                     onSelectBlunderSensitivity = onSelectBlunderSensitivity,
                     onToggleMoveExplanations = onToggleMoveExplanations,
                     onToggleCapturedAdvantagePanel = onToggleCapturedAdvantagePanel,
-                    onToggleAccuracyComparison = onToggleAccuracyComparison,
-                    onToggleFenImportExport = onToggleFenImportExport,
-                    onToggleGameSaveSlots = onToggleGameSaveSlots
+                    onToggleAccuracyComparison = onToggleAccuracyComparison
                 )
-            }
-
-            if (uiState.settings.enableFenImportExport || uiState.settings.enableGameSaveSlots) {
-                item {
-                    FenAndSaveToolbar(
-                        currentFen = uiState.game.fen,
-                        enableFenTools = uiState.settings.enableFenImportExport,
-                        enableSaveSlots = uiState.settings.enableGameSaveSlots,
-                        savedCount = uiState.savedGames.size,
-                        onOpenFenImport = { showFenDialog = true },
-                        onOpenSavedGames = { showSavedDialog = true }
-                    )
-                }
             }
 
             item {
                 Spacer(modifier = Modifier.height(8.dp))
             }
         }
-    }
-
-    if (showFenDialog && uiState.settings.enableFenImportExport) {
-        FenImportDialog(
-            currentFen = uiState.game.fen,
-            onImportFen = onImportFen,
-            onDismiss = { showFenDialog = false }
-        )
-    }
-
-    if (showSavedDialog && uiState.settings.enableGameSaveSlots) {
-        val suggestedName = uiState.detectedOpening?.fullTitle
-            ?: if (uiState.game.moveHistory.isNotEmpty()) {
-                "Game (${uiState.game.moveHistory.size} ply)"
-            } else {
-                "Saved Position"
-            }
-        SavedGamesDialog(
-            savedGames = uiState.savedGames,
-            suggestedName = suggestedName,
-            onSaveCurrent = onSaveGame,
-            onLoadGame = onLoadGame,
-            onRenameGame = onRenameGame,
-            onDeleteGame = onDeleteGame,
-            onDismiss = { showSavedDialog = false }
-        )
     }
 }
 
@@ -338,7 +286,7 @@ private fun ColorSelectionCard(
             }
 
             Text(
-                text = "Enter only opponent moves on the overlay. Stockfish computes your best reply automatically; changing color resets the board.",
+                text = "If playing White, make the first move or tap Play Best. If playing Black, enter opponent's first move; unfinished games auto-save after every move.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -350,6 +298,7 @@ private fun ColorSelectionCard(
 private fun HeroBannerCard(
     uiState: ShadowChessUiState,
     hasOverlayPermission: Boolean,
+    licenseExpiryText: String?,
     onStartOrStopOverlay: () -> Unit,
     onMinimizeOrRestoreOverlay: () -> Unit,
     onOpenPracticeBoard: () -> Unit
@@ -434,6 +383,14 @@ private fun HeroBannerCard(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (!licenseExpiryText.isNullOrBlank()) {
+                    Text(
+                        text = licenseExpiryText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accent,
+                        modifier = Modifier.testTag("home_license_expiry_text")
+                    )
+                }
                 Button(
                     onClick = onStartOrStopOverlay,
                     shape = RoundedCornerShape(14.dp),
@@ -992,9 +949,7 @@ private fun AnalysisFeaturesSettingsCard(
     onSelectBlunderSensitivity: (BlunderSensitivity) -> Unit,
     onToggleMoveExplanations: (Boolean) -> Unit,
     onToggleCapturedAdvantagePanel: (Boolean) -> Unit,
-    onToggleAccuracyComparison: (Boolean) -> Unit,
-    onToggleFenImportExport: (Boolean) -> Unit,
-    onToggleGameSaveSlots: (Boolean) -> Unit
+    onToggleAccuracyComparison: (Boolean) -> Unit
 ) {
     val s = uiState.settings
     val accent = s.boardTheme.accentColor
@@ -1124,24 +1079,10 @@ private fun AnalysisFeaturesSettingsCard(
             )
             FeatureToggleRow(
                 title = "Analysis Accuracy Comparison",
-                subtitle = "Rate opponent moves (Best to Blunder) vs Stockfish",
+                subtitle = "Compare moves (Best to Blunder) against Stockfish",
                 checked = s.enableAccuracyComparison,
                 onCheckedChange = onToggleAccuracyComparison,
                 testTag = "switch_accuracy_comparison"
-            )
-            FeatureToggleRow(
-                title = "FEN Position Import / Export",
-                subtitle = "Copy current FEN and validate/load custom positions",
-                checked = s.enableFenImportExport,
-                onCheckedChange = onToggleFenImportExport,
-                testTag = "switch_fen_tools"
-            )
-            FeatureToggleRow(
-                title = "Game Save Slots",
-                subtitle = "Save, reopen, rename, and delete games locally",
-                checked = s.enableGameSaveSlots,
-                onCheckedChange = onToggleGameSaveSlots,
-                testTag = "switch_save_slots"
             )
         }
     }

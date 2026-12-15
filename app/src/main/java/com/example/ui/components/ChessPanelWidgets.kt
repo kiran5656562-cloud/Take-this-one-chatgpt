@@ -24,7 +24,9 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -81,7 +83,7 @@ fun TurnAndStatusBar(
         GameStatus.DRAW_INSUFFICIENT_MATERIAL -> "Draw (Insufficient)"
         GameStatus.DRAW_THREEFOLD -> "Draw (Threefold)"
         GameStatus.CHECK -> if (isMyTurn) "You ($sideLabel) in Check" else "Opponent ($sideLabel) in Check"
-        GameStatus.ONGOING -> if (isMyTurn) "Your turn ($sideLabel)" else "Enter opponent ($sideLabel)"
+        GameStatus.ONGOING -> if (isMyTurn) "Your turn ($sideLabel)" else "Opponent's turn ($sideLabel)"
     }
 
     val badgeColor = when (gameStatus) {
@@ -292,6 +294,7 @@ fun EngineAnalysisCard(
     showAccuracyComparison: Boolean = true,
     lastMoveAssessment: MoveAssessment? = null,
     compact: Boolean = false,
+    onPlayBestMove: () -> Unit = {},
     onRetryEngine: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -458,6 +461,29 @@ fun EngineAnalysisCard(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                            }
+
+                            if (activeAnalysis != null) {
+                                FilledTonalButton(
+                                    onClick = onPlayBestMove,
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    ),
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                                        horizontal = if (compact) 10.dp else 12.dp,
+                                        vertical = if (compact) 4.dp else 6.dp
+                                    ),
+                                    modifier = Modifier.testTag("play_best_move_button")
+                                ) {
+                                    Text(
+                                        text = "Play Best",
+                                        style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
 
@@ -711,7 +737,7 @@ fun MoveHistoryStrip(
         ) {
             if (history.isEmpty()) {
                 Text(
-                    text = "Enter opponent's move on the board to update",
+                    text = "Move pieces on the board or tap Play Best on your turn",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

@@ -95,24 +95,19 @@ class ShadowChessRobolectricTest {
     }
 
     @Test
-    fun controllerEnforcesOpponentOnlyMovesAndLockedOrientation() {
+    fun controllerSupportsWhiteAndBlackWorkflowsAndPlayBestWithLockedOrientation() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val engine = FakeEngineClient()
         val controller = ShadowChessController(engine, SettingsRepository(context), scope)
 
-        // Default White: user cannot tap or move White pieces, only Black opponent pieces
+        // Default White: White moves first, board locked with White at bottom
         assertFalse(controller.uiState.value.game.isBoardFlipped)
-        assertFalse(controller.canInteractPieceAt(Square.fromAlgebraic("e2")!!))
-        assertTrue(controller.canInteractPieceAt(Square.fromAlgebraic("e7")!!))
+        assertTrue(controller.canInteractPieceAt(Square.fromAlgebraic("e2")!!))
+        controller.playBestMove()
+        assertEquals(1, controller.uiState.value.game.moveHistory.size)
 
-        // Enter opponent (Black) reply e7 -> e5
-        controller.onSquareTapped(Square.fromAlgebraic("e7")!!)
-        controller.onSquareTapped(Square.fromAlgebraic("e5")!!)
-        assertEquals(2, controller.uiState.value.game.moveHistory.size)
-        assertFalse(controller.uiState.value.game.isBoardFlipped)
-
-        // Switch to Black: locks Black at bottom, waits for White's move
+        // Switch to Black: board locked with Black at bottom, waits for White's move
         controller.selectMyColor(PieceColor.BLACK)
         assertTrue(controller.uiState.value.game.isBoardFlipped)
         assertEquals(0, controller.uiState.value.game.moveHistory.size)
@@ -128,7 +123,7 @@ class ShadowChessRobolectricTest {
     }
 
     @Test
-    fun overlayCanMinimizeRestoreCloseAndSwitchColor() {
+    fun overlayCanMinimizeRestoreCloseAndPlayBestMove() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val controller = ShadowChessController(FakeEngineClient(), SettingsRepository(context), scope)
@@ -150,6 +145,7 @@ class ShadowChessRobolectricTest {
                     onSelectPromotion = controller::selectPromotion,
                     onCancelPromotion = controller::cancelPromotion,
                     onSelectMyColor = controller::selectMyColor,
+                    onPlayBestMove = controller::playBestMove,
                     onUndo = controller::undoMove,
                     onReset = controller::resetBoard,
                     onRetryEngine = controller::retryEngine,
@@ -169,10 +165,8 @@ class ShadowChessRobolectricTest {
         composeRule.onNodeWithTag("expanded_floating_panel").assertIsDisplayed()
         composeRule.onNodeWithTag("overlay_drag_handle").assertIsDisplayed()
         composeRule.onNodeWithTag("overlay_resize_handle").assertIsDisplayed()
-        composeRule.onNodeWithTag("overlay_color_white").assertIsDisplayed()
-        composeRule.onNodeWithTag("overlay_color_black").assertIsDisplayed()
+        composeRule.onNodeWithTag("play_best_move_button").assertIsDisplayed()
         composeRule.onNodeWithTag("flip_board_button").assertDoesNotExist()
-        composeRule.onNodeWithTag("play_best_move_button").assertDoesNotExist()
 
         composeRule.onNodeWithTag("overlay_size_S").performClick()
         assertTrue(widthPresetCalled > 0f)
@@ -187,7 +181,34 @@ class ShadowChessRobolectricTest {
     }
 
     @Test
-    fun homeScreenDisplaysColorChoiceAndFeatureSettingsControls() {
+    fun darkActivationScreenDisplaysBrandingTelegramAndExpiryInfo() {
+        composeRule.setContent {
+            ShadowChessTheme {
+                DarkActivationScreen(
+                    isChecking = false,
+                    isSubmitting = false,
+                    errorMessage = null,
+                    successMessage = null,
+                    expiryInfo = null,
+                    canRetryVerify = false,
+                    onActivate = {},
+                    onRetryVerify = {}
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("dark_activation_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("license_key_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("activate_license_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("license_expiry_info").assertIsDisplayed()
+        composeRule.onNodeWithTag("telegram_bot_link").assertIsDisplayed()
+        composeRule.onNodeWithText("@ShadowChessKeyBot").assertIsDisplayed()
+        composeRule.onNodeWithText("https://t.me/ShadowChessKeyBot").assertIsDisplayed()
+    }
+
+    @Test
+    fun homeScreenDisplaysColorChoiceAndExcludesFenAndManualSaveControls() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val controller = ShadowChessController(FakeEngineClient(), SettingsRepository(context), scope)
@@ -199,19 +220,11 @@ class ShadowChessRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Shadow Chess").assertIsDisplayed()
         composeRule.onNodeWithTag("color_selection_card").assertIsDisplayed()
-        composeRule.onNodeWithTag("select_color_white").assertIsDisplayed()
-        composeRule.onNodeWithTag("select_color_black").assertIsDisplayed()
         composeRule.onNodeWithTag("start_floating_board_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("home_engine_status_card").assertIsDisplayed()
-        composeRule.onNodeWithTag("overlay_permission_card").assertIsDisplayed()
-        composeRule.onNodeWithTag("search_depth_slider").assertIsDisplayed()
-
-        composeRule.onNodeWithTag("select_color_black").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("My color: Black (bottom) • Opponent: White (top)").assertIsDisplayed()
 
         composeRule.onNodeWithTag("analysis_features_settings_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("switch_top3_moves").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("switch_save_slots").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("switch_fen_tools").assertDoesNotExist()
+        composeRule.onNodeWithTag("switch_save_slots").assertDoesNotExist()
     }
 }

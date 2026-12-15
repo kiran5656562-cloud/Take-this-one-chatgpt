@@ -1,7 +1,7 @@
 package com.example
 
 import android.app.Application
-import com.example.data.SavedGamesRepository
+import com.example.data.AutoGameStateRepository
 import com.example.data.SettingsRepository
 import com.example.engine.WebViewStockfishEngine
 import kotlinx.coroutines.CoroutineScope
@@ -15,7 +15,7 @@ class ShadowChessApp : Application() {
     lateinit var settingsRepository: SettingsRepository
         private set
 
-    lateinit var savedGamesRepository: SavedGamesRepository
+    lateinit var autoGameRepository: AutoGameStateRepository
         private set
 
     lateinit var stockfishEngine: WebViewStockfishEngine
@@ -27,13 +27,13 @@ class ShadowChessApp : Application() {
     override fun onCreate() {
         super.onCreate()
         settingsRepository = SettingsRepository(this)
-        savedGamesRepository = SavedGamesRepository(this)
+        autoGameRepository = AutoGameStateRepository(this)
         stockfishEngine = WebViewStockfishEngine(this, appScope)
         controller = ShadowChessController(
             engine = stockfishEngine,
             settingsRepository = settingsRepository,
             scope = appScope,
-            savedGamesStore = savedGamesRepository
+            autoGameStore = autoGameRepository
         )
     }
 }
