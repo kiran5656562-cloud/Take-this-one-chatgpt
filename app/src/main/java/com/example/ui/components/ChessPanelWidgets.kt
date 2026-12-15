@@ -60,8 +60,9 @@ import com.example.chess.ThreatSeverity
 import com.example.engine.CandidateMove
 import com.example.engine.EngineAnalysis
 import com.example.engine.EngineStatus
-import com.example.ui.theme.CharcoalElevated
 import com.example.ui.theme.MonoFontFamily
+import com.example.ui.theme.RegaliaElevated
+import com.example.ui.theme.RegaliaPurpleBorder
 
 @Composable
 fun TurnAndStatusBar(
@@ -123,7 +124,7 @@ fun TurnAndStatusBar(
         }
 
         Surface(
-            color = CharcoalElevated,
+            color = RegaliaElevated,
             shape = RoundedCornerShape(8.dp)
         ) {
             Text(
@@ -145,7 +146,7 @@ fun OpeningBadge(
     if (opening == null) return
     Surface(
         shape = RoundedCornerShape(8.dp),
-        color = CharcoalElevated,
+        color = RegaliaElevated,
         modifier = modifier
             .fillMaxWidth()
             .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
@@ -237,7 +238,7 @@ fun CapturedAdvantagePanel(
 
             Surface(
                 shape = RoundedCornerShape(6.dp),
-                color = CharcoalElevated
+                color = RegaliaElevated
             ) {
                 Text(
                     text = advText,
@@ -311,7 +312,7 @@ fun EngineAnalysisCard(
                 color = if (engineStatus is EngineStatus.Error) {
                     MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
                 } else {
-                    MaterialTheme.colorScheme.outline
+                    RegaliaPurpleBorder
                 },
                 shape = RoundedCornerShape(14.dp)
             )
@@ -368,7 +369,7 @@ fun EngineAnalysisCard(
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "Starting local Stockfish 19 WASM...",
+                        text = "Starting REGALIA tactical engine...",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -397,7 +398,7 @@ fun EngineAnalysisCard(
                                 modifier = Modifier.testTag("engine_best_move_text")
                             )
                             Text(
-                                text = "Stockfish 19 ready • tap or drag an opponent piece",
+                                text = "REGALIA ready • tap or drag an opponent piece",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -454,7 +455,7 @@ fun EngineAnalysisCard(
                                     } else if (activeAnalysis != null) {
                                         "Depth ${activeAnalysis.depth} • then enter $oppLabel's reply"
                                     } else {
-                                        "Depth $searchDepth • Stockfish 19"
+                                        "Depth $searchDepth • REGALIA Engine"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -513,7 +514,7 @@ fun EngineAnalysisCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(CharcoalElevated)
+                                    .background(RegaliaElevated)
                                     .padding(horizontal = 8.dp, vertical = if (compact) 4.dp else 6.dp)
                                     .testTag("move_explanation_banner")
                             ) {
@@ -621,7 +622,7 @@ private fun CandidateMovesRow(
                 color = if (isBest) {
                     MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
                 } else {
-                    CharcoalElevated
+                    RegaliaElevated
                 },
                 modifier = Modifier
                     .weight(1f)
@@ -782,7 +783,7 @@ fun BoardControlsRow(
                 onClick = onUndo,
                 enabled = canUndo,
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = CharcoalElevated,
+                    containerColor = RegaliaElevated,
                     contentColor = MaterialTheme.colorScheme.onSurface
                 ),
                 modifier = Modifier
@@ -798,7 +799,7 @@ fun BoardControlsRow(
             FilledTonalIconButton(
                 onClick = onReset,
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = CharcoalElevated,
+                    containerColor = RegaliaElevated,
                     contentColor = MaterialTheme.colorScheme.onSurface
                 ),
                 modifier = Modifier
@@ -815,7 +816,7 @@ fun BoardControlsRow(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
-                    .background(CharcoalElevated)
+                    .background(RegaliaElevated)
                     .padding(2.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {

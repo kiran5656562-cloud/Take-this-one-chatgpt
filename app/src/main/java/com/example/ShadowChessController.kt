@@ -109,7 +109,8 @@ class ShadowChessController(
     private val settingsRepository: AssistantSettingsStore,
     private val scope: CoroutineScope,
     private val autoGameStore: AutoGameStateStore? = null,
-    private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default
+    private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val isAuthorized: () -> Boolean = { true }
 ) {
     private val _gameState = MutableStateFlow(ChessGameState())
     private val _overlayActive = MutableStateFlow(false)
@@ -241,6 +242,7 @@ class ShadowChessController(
     }
 
     fun selectMyColor(color: PieceColor) {
+        if (!isAuthorized()) return
         hasExplicitColorChoice = true
         scope.launch {
             settingsRepository.setMyColor(color)
@@ -269,6 +271,7 @@ class ShadowChessController(
     }
 
     fun canInteractPieceAt(square: Square): Boolean {
+        if (!isAuthorized()) return false
         val current = _gameState.value
         if (current.pendingPromotion != null || isGameTerminal(current.gameStatus)) return false
         val piece = current.position.pieceAt(square) ?: return false
@@ -277,6 +280,7 @@ class ShadowChessController(
     }
 
     fun onSquareTapped(square: Square) {
+        if (!isAuthorized()) return
         val current = _gameState.value
         if (current.pendingPromotion != null || isGameTerminal(current.gameStatus)) return
 
@@ -302,6 +306,7 @@ class ShadowChessController(
     }
 
     fun onPieceDropped(from: Square, to: Square) {
+        if (!isAuthorized()) return
         val current = _gameState.value
         if (current.pendingPromotion != null || isGameTerminal(current.gameStatus)) return
         if (from == to) {
@@ -326,12 +331,13 @@ class ShadowChessController(
     }
 
     fun playBestMove() {
+        if (!isAuthorized()) return
         val current = _gameState.value
         if (current.pendingPromotion != null || isGameTerminal(current.gameStatus)) return
         if (current.position.turn != current.myColor) return
 
         val matchingAnalysis = engine.analysis.value?.takeIf { it.fen == current.fen } ?: run {
-            _hintMessage.value = "Waiting for Stockfish recommendation..."
+            _hintMessage.value = "Waiting for REGALIA analysis..."
             return
         }
         val move = ChessRules.parseUciMove(current.position, matchingAnalysis.bestMoveUci) ?: return
@@ -340,6 +346,7 @@ class ShadowChessController(
     }
 
     fun selectPromotion(pieceType: PieceType) {
+        if (!isAuthorized()) return
         val promo = _gameState.value.pendingPromotion ?: return
         val pos = _gameState.value.position
         val matchingMove = ChessRules.legalMovesFrom(pos, promo.from)
@@ -357,6 +364,7 @@ class ShadowChessController(
     }
 
     fun undoMove() {
+        if (!isAuthorized()) return
         val current = _gameState.value
         if (current.moveHistory.isEmpty()) return
 
@@ -388,6 +396,7 @@ class ShadowChessController(
     }
 
     fun resetBoard() {
+        if (!isAuthorized()) return
         applyColorReset(_gameState.value.myColor, persistSnapshot = true)
     }
 
@@ -462,12 +471,14 @@ class ShadowChessController(
     }
 
     fun retryEngine() {
+        if (!isAuthorized()) return
         _hintMessage.value = null
         engine.retryInitialization()
         triggerAnalysisIfNeeded()
     }
 
     fun analyzeNow() {
+        if (!isAuthorized()) return
         _hintMessage.value = null
         triggerAnalysisIfNeeded()
     }
@@ -714,6 +725,10 @@ class ShadowChessController(
         blunderOverride: Boolean? = null,
         accuracyOverride: Boolean? = null
     ) {
+        if (!isAuthorized()) {
+            engine.stopAnalysis()
+            return
+        }
         val state = _gameState.value
         if (isGameTerminal(state.gameStatus)) {
             engine.stopAnalysis()

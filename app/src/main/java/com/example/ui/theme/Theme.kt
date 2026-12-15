@@ -8,49 +8,58 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-private val ShadowChessDarkScheme = darkColorScheme(
-    primary = EmeraldPrimary,
-    onPrimary = CharcoalDeep,
-    primaryContainer = EmeraldMuted,
-    onPrimaryContainer = IvoryText,
-    secondary = GoldAccent,
-    onSecondary = CharcoalDeep,
-    secondaryContainer = CharcoalElevated,
-    onSecondaryContainer = IvoryText,
-    tertiary = Color(0xFF64B5F6),
-    background = CharcoalDeep,
-    onBackground = IvoryText,
-    surface = CharcoalSurface,
-    onSurface = IvoryText,
-    surfaceVariant = CharcoalCard,
-    onSurfaceVariant = SlateTextSecondary,
-    outline = CharcoalBorder,
-    error = CoralError,
-    onError = CharcoalDeep,
-    errorContainer = CoralContainer,
-    onErrorContainer = IvoryText
+private val RegaliaDarkScheme = darkColorScheme(
+    primary = RegaliaPurplePrimary,
+    onPrimary = RegaliaBlack,
+    primaryContainer = RegaliaPurpleContainer,
+    onPrimaryContainer = RegaliaTextPrimary,
+    secondary = RegaliaLavender,
+    onSecondary = RegaliaBlack,
+    secondaryContainer = RegaliaElevated,
+    onSecondaryContainer = RegaliaTextPrimary,
+    tertiary = RegaliaViolet,
+    onTertiary = RegaliaTextPrimary,
+    background = RegaliaBlack,
+    onBackground = RegaliaTextPrimary,
+    surface = RegaliaSurface,
+    onSurface = RegaliaTextPrimary,
+    surfaceVariant = RegaliaCard,
+    onSurfaceVariant = RegaliaTextSecondary,
+    outline = RegaliaBorder,
+    error = RegaliaError,
+    onError = RegaliaBlack,
+    errorContainer = RegaliaErrorContainer,
+    onErrorContainer = RegaliaTextPrimary
 )
 
-val ShadowChessShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp)
+val RegaliaShapes = Shapes(
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(24.dp)
 )
+
+@Composable
+fun RegaliaTheme(
+    accentOverride: Color? = null,
+    content: @Composable () -> Unit
+) {
+    val scheme = if (accentOverride != null) {
+        RegaliaDarkScheme.copy(primary = accentOverride)
+    } else {
+        RegaliaDarkScheme
+    }
+    MaterialTheme(
+        colorScheme = scheme,
+        typography = ShadowChessTypography,
+        shapes = RegaliaShapes,
+        content = content
+    )
+}
 
 @Composable
 fun ShadowChessTheme(
     accentOverride: Color? = null,
     content: @Composable () -> Unit
 ) {
-    val scheme = if (accentOverride != null) {
-        ShadowChessDarkScheme.copy(primary = accentOverride)
-    } else {
-        ShadowChessDarkScheme
-    }
-    MaterialTheme(
-        colorScheme = scheme,
-        typography = ShadowChessTypography,
-        shapes = ShadowChessShapes,
-        content = content
-    )
+    RegaliaTheme(accentOverride = accentOverride, content = content)
 }

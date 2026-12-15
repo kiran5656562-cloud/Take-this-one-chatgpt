@@ -52,7 +52,9 @@ class WebViewStockfishEngine(
     override val analysis: StateFlow<EngineAnalysis?> = _analysis.asStateFlow()
 
     private var webView: WebView? = null
-    private var engineName: String = "Stockfish 19 Lite WASM"
+    @Suppress("unused")
+    private var internalEngineIdName: String = "Stockfish 19 Lite WASM"
+    private val displayEngineName: String = "REGALIA Tactical Engine"
     private var isEngineReady = false
     private var isDisposed = false
     private var isSearching = false
@@ -149,7 +151,7 @@ class WebViewStockfishEngine(
                     ) {
                         if (request?.isForMainFrame == true) {
                             scope.launch(engineDispatcher) {
-                                reportError("Stockfish bridge load error: ${error?.description}")
+                                reportError("Engine runtime load error: ${error?.description}")
                             }
                         }
                     }
@@ -169,7 +171,7 @@ class WebViewStockfishEngine(
                 wv.loadUrl(BRIDGE_URL)
             } catch (t: Throwable) {
                 scope.launch(engineDispatcher) {
-                    reportError("Unable to create local Stockfish runtime: ${t.message ?: "Unknown error"}")
+                    reportError("Unable to create local chess engine runtime: ${t.message ?: "Unknown error"}")
                 }
             }
         }
@@ -180,7 +182,7 @@ class WebViewStockfishEngine(
         initTimeoutJob = scope.launch(engineDispatcher) {
             delay(15_000L)
             if (!isEngineReady && !isDisposed && _status.value is EngineStatus.Initializing) {
-                reportError("Stockfish initialization timed out on this device.")
+                reportError("Analysis engine initialization timed out on this device.")
             }
         }
     }
@@ -298,7 +300,7 @@ class WebViewStockfishEngine(
             scheduleStopWatchdog(activeGeneration)
         }
         if (!isSearching && isEngineReady) {
-            _status.value = EngineStatus.Ready(engineName)
+            _status.value = EngineStatus.Ready(displayEngineName)
         }
     }
 
@@ -312,7 +314,7 @@ class WebViewStockfishEngine(
                 if (pendingRequest != null && isEngineReady) {
                     dispatchPendingSearch()
                 } else if (isEngineReady) {
-                    _status.value = EngineStatus.Ready(engineName)
+                    _status.value = EngineStatus.Ready(displayEngineName)
                 }
             }
         }
@@ -345,7 +347,7 @@ class WebViewStockfishEngine(
         lastInfoEmitUptimeMs = 0L
         isSearching = true
         stopSentForActiveSearch = false
-        _status.value = EngineStatus.Analyzing(engineName, req.depth)
+        _status.value = EngineStatus.Analyzing(displayEngineName, req.depth)
 
         if (configuredMultiPv != req.multiPv) {
             configuredMultiPv = req.multiPv
@@ -367,7 +369,7 @@ class WebViewStockfishEngine(
         val event = UciParser.parseLine(line) ?: return
         when (event) {
             is UciEvent.IdName -> {
-                engineName = event.name
+                internalEngineIdName = event.name
             }
             is UciEvent.UciOk -> {
                 configuredMultiPv = 1
@@ -378,7 +380,7 @@ class WebViewStockfishEngine(
                 initTimeoutJob?.cancel()
                 isEngineReady = true
                 if (!isSearching) {
-                    _status.value = EngineStatus.Ready(engineName)
+                    _status.value = EngineStatus.Ready(displayEngineName)
                 }
                 if (pendingRequest != null && !isSearching) {
                     dispatchPendingSearch()
@@ -492,7 +494,7 @@ class WebViewStockfishEngine(
                     dispatchPendingSearch()
                     return
                 }
-                _status.value = EngineStatus.Ready(engineName)
+                _status.value = EngineStatus.Ready(displayEngineName)
                 if (wasCanceled || req == null || event.moveUci == "(none)") {
                     return
                 }
@@ -584,7 +586,11 @@ class WebViewStockfishEngine(
             if (!isDisposed) {
                 scope.launch(engineDispatcher) {
                     if (!isDisposed) {
-                        reportError(errorMessage.ifBlank { "Stockfish engine failed to start." })
+                        val sanitized = errorMessage
+                            .replace("Stockfish 19", "Analysis engine", ignoreCase = true)
+                            .replace("Stockfish", "Analysis engine", ignoreCase = true)
+                            .ifBlank { "Analysis engine failed to start." }
+                        reportError(sanitized)
                     }
                 }
             }

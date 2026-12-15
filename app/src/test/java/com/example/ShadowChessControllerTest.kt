@@ -374,4 +374,43 @@ class ShadowChessControllerTest {
         controller.retryEngine()
         assertNotNull(controller.uiState.value.engineAnalysis)
     }
+
+    @Test
+    fun unauthorizedControllerBlocksMovesColorSelectionAndEngineAnalysis() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val engine = RecordingEngineClient()
+        val settings = InMemorySettingsStore()
+        var authorized = false
+        val controller = ShadowChessController(
+            engine = engine,
+            settingsRepository = settings,
+            scope = scope,
+            autoGameStore = InMemoryAutoGameStore(),
+            computeDispatcher = Dispatchers.Unconfined,
+            isAuthorized = { authorized }
+        )
+
+        // Blocked while locked
+        assertTrue(engine.analyzedFens.isEmpty())
+        assertFalse(controller.canInteractPieceAt(Square.fromAlgebraic("e2")!!))
+        controller.onPieceDropped(Square.fromAlgebraic("e2")!!, Square.fromAlgebraic("e4")!!)
+        controller.playBestMove()
+        controller.selectMyColor(PieceColor.BLACK)
+        assertEquals(0, controller.uiState.value.game.moveHistory.size)
+        assertEquals(PieceColor.WHITE, controller.uiState.value.game.myColor)
+
+        // Unlocked after server confirmation
+        authorized = true
+        controller.analyzeNow()
+        assertTrue(engine.analyzedFens.isNotEmpty())
+        assertTrue(controller.canInteractPieceAt(Square.fromAlgebraic("e2")!!))
+        controller.onPieceDropped(Square.fromAlgebraic("e2")!!, Square.fromAlgebraic("e4")!!)
+        assertEquals(1, controller.uiState.value.game.moveHistory.size)
+
+        // Revoked mid-session -> immediately blocks subsequent interactions
+        authorized = false
+        assertFalse(controller.canInteractPieceAt(Square.fromAlgebraic("e7")!!))
+        controller.onPieceDropped(Square.fromAlgebraic("e7")!!, Square.fromAlgebraic("e5")!!)
+        assertEquals(1, controller.uiState.value.game.moveHistory.size)
+    }
 }

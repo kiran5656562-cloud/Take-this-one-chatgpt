@@ -9,29 +9,61 @@ import com.example.licensing.LicenseClock
 import com.example.licensing.LicenseGateState
 import com.example.licensing.LicenseManager
 import com.example.licensing.LicenseStorage
+import com.example.licensing.NetworkAvailabilityProvider
+import com.example.licensing.RegaliaLicenseMessages
+import com.example.licensing.SecretCipher
 import com.example.licensing.sha256Hex
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Base64
 
-private class InMemoryLicenseStorage : LicenseStorage {
-    var active: CachedLicenseRecord? = null
+private class FakeXorCipher : SecretCipher {
+    override fun encrypt(plaintext: String): String {
+        val obf = plaintext.toByteArray(Charsets.UTF_8).map { (it.toInt() xor 0x5A).toByte() }.toByteArray()
+        return "enc:" + Base64.getEncoder().encodeToString(obf)
+    }
+
+    override fun decrypt(ciphertext: String): String? {
+        if (!ciphertext.startsWith("enc:")) return null
+        val raw = Base64.getDecoder().decode(ciphertext.removePrefix("enc:"))
+        val plain = raw.map { (it.toInt() xor 0x5A).toByte() }.toByteArray()
+        return String(plain, Charsets.UTF_8)
+    }
+}
+
+private class InMemoryEncryptedLicenseStorage(
+    private val cipher: SecretCipher = FakeXorCipher()
+) : LicenseStorage {
+    var rawEncryptedKey: String? = null
+    private var storedMeta: CachedLicenseRecord? = null
     var lastExpired: Long? = null
 
-    override fun readActive(): CachedLicenseRecord? = active
+    override fun readActive(): CachedLicenseRecord? {
+        val enc = rawEncryptedKey ?: return null
+        val decrypted = cipher.decrypt(enc) ?: return null
+        return storedMeta?.copy(key = decrypted)
+    }
 
     override fun writeActive(record: CachedLicenseRecord) {
-        active = record
+        rawEncryptedKey = cipher.encrypt(record.key)
+        storedMeta = record.copy(key = "")
         lastExpired = null
     }
 
     override fun clearActive(expiredAtSec: Long?) {
-        active = null
+        rawEncryptedKey = null
+        storedMeta = null
         if (expiredAtSec != null) {
             lastExpired = expiredAtSec
         }
@@ -54,6 +86,19 @@ private class StaticDeviceIdentityProvider(
     override fun getDeviceIdentity(): DeviceIdentityResult = result
 }
 
+private class FakeNetworkMonitor(initialOnline: Boolean = true) : NetworkAvailabilityProvider {
+    private val _online = MutableStateFlow(initialOnline)
+    override val isOnlineFlow: StateFlow<Boolean> = _online.asStateFlow()
+
+    var online: Boolean
+        get() = _online.value
+        set(value) {
+            _online.value = value
+        }
+
+    override fun isOnline(): Boolean = _online.value
+}
+
 private class FakeLicenseServer(private val clock: MutableClock) : LicenseApiClient {
     data class Entry(
         val issuedAt: Long = 0L,
@@ -64,8 +109,19 @@ private class FakeLicenseServer(private val clock: MutableClock) : LicenseApiCli
     )
 
     val db = mutableMapOf<String, Entry>()
+    var forceServerUnavailable = false
+    var forceNoInternet = false
+    var artificialDelayMs = 0L
+    var verifyCallCount = 0
 
     override suspend fun activate(key: String, deviceHash: String): LicenseApiResponse {
+        if (artificialDelayMs > 0) delay(artificialDelayMs)
+        if (forceNoInternet) {
+            return LicenseApiResponse.Outage(RegaliaLicenseMessages.NO_INTERNET, isNoInternet = true)
+        }
+        if (forceServerUnavailable) {
+            return LicenseApiResponse.Outage(RegaliaLicenseMessages.SERVER_UNAVAILABLE, isNoInternet = false)
+        }
         val entry = db[key] ?: return LicenseApiResponse.Rejected("INVALID_KEY", "Invalid activation key.")
         if (entry.revoked) return LicenseApiResponse.Rejected("REVOKED", "This activation key has been revoked.")
         val now = clock.wallSec
@@ -84,10 +140,15 @@ private class FakeLicenseServer(private val clock: MutableClock) : LicenseApiCli
         return LicenseApiResponse.Success(entry.expiresAt!!, now, entry.activatedAt)
     }
 
-    var forceOutage = false
-
     override suspend fun verify(key: String, deviceHash: String): LicenseApiResponse {
-        if (forceOutage) return LicenseApiResponse.Outage("Network unavailable")
+        verifyCallCount++
+        if (artificialDelayMs > 0) delay(artificialDelayMs)
+        if (forceNoInternet) {
+            return LicenseApiResponse.Outage(RegaliaLicenseMessages.NO_INTERNET, isNoInternet = true)
+        }
+        if (forceServerUnavailable) {
+            return LicenseApiResponse.Outage(RegaliaLicenseMessages.SERVER_UNAVAILABLE, isNoInternet = false)
+        }
         val entry = db[key] ?: return LicenseApiResponse.Rejected("INVALID_KEY", "Invalid activation key.")
         if (entry.revoked) return LicenseApiResponse.Rejected("REVOKED", "This activation key has been revoked.")
         if (entry.activatedAt == null) return LicenseApiResponse.Rejected("NOT_ACTIVATED", "Key not activated.")
@@ -104,118 +165,183 @@ private class FakeLicenseServer(private val clock: MutableClock) : LicenseApiCli
 
 class LicenseManagerTest {
 
-    @Test
-    fun deviceIdHashIsDeterministicAndHandlesUnavailableSafely() = runBlocking {
-        val hashA1 = sha256Hex("shadow-chess-android-id-v1:abc123")
-        val hashA2 = sha256Hex("shadow-chess-android-id-v1:abc123")
-        val hashB = sha256Hex("shadow-chess-android-id-v1:xyz999")
-        assertEquals(64, hashA1.length)
-        assertEquals(hashA1, hashA2)
-        assertNotEquals(hashA1, hashB)
+    private fun devId(label: String = "device-a"): DeviceIdentityProvider =
+        StaticDeviceIdentityProvider(DeviceIdentityResult.Available(sha256Hex("shadow-chess-android-id-v1:$label")))
 
+    @Test
+    fun firstLaunchWithNoSavedKeyLocksAndShowsActivationPrompt() = runBlocking {
         val clock = MutableClock()
         val server = FakeLicenseServer(clock)
-        server.db["SC-TEST-1111"] = FakeLicenseServer.Entry()
-        val storage = InMemoryLicenseStorage()
-        val idProvider = StaticDeviceIdentityProvider(
-            DeviceIdentityResult.Unavailable("ANDROID_ID unavailable")
-        )
-        val manager = LicenseManager(storage, server, idProvider, clock)
+        val storage = InMemoryEncryptedLicenseStorage()
+        val network = FakeNetworkMonitor(true)
+        val manager = LicenseManager(storage, server, devId(), network, clock)
 
-        manager.activateKey("SC-TEST-1111")
+        manager.verifyOnStartupOrResume()
         val state = manager.state.value as LicenseGateState.Locked
-        assertEquals("ANDROID_ID unavailable", state.errorMessage)
-        assertNull(storage.active)
+        assertFalse(manager.isAuthorized())
+        assertFalse(state.hasSavedKey)
+        assertFalse(state.canRetryVerify)
+        assertNull(state.errorMessage)
+        assertEquals(0, server.verifyCallCount)
     }
 
     @Test
-    fun activationBindsSingleDeviceSurvivesReinstallAndRejectsSecondDevice() = runBlocking {
+    fun validKeyActivationEncryptsKeyLocallyAndUnlocksWithWelcomeMessage() = runBlocking {
         val clock = MutableClock()
         val server = FakeLicenseServer(clock)
-        server.db["SC-KEY1-AAAA"] = FakeLicenseServer.Entry()
+        server.db["REG-VALID-1111"] = FakeLicenseServer.Entry()
+        val storage = InMemoryEncryptedLicenseStorage()
+        val network = FakeNetworkMonitor(true)
+        val manager = LicenseManager(storage, server, devId(), network, clock)
 
-        val deviceAHash = sha256Hex("shadow-chess-android-id-v1:device-a")
-        val deviceBHash = sha256Hex("shadow-chess-android-id-v1:device-b")
-
-        // Device A activates key
-        val storageA = InMemoryLicenseStorage()
-        val managerA = LicenseManager(
-            storageA,
-            server,
-            StaticDeviceIdentityProvider(DeviceIdentityResult.Available(deviceAHash)),
-            clock
-        )
-        managerA.activateKey("sc-key1-aaaa")
-        assertTrue(managerA.state.value is LicenseGateState.Activated)
-        assertEquals(deviceAHash, storageA.active?.deviceHash)
-
-        // Device B attempts to activate the same key -> rejected!
-        val storageB = InMemoryLicenseStorage()
-        val managerB = LicenseManager(
-            storageB,
-            server,
-            StaticDeviceIdentityProvider(DeviceIdentityResult.Available(deviceBHash)),
-            clock
-        )
-        managerB.activateKey("SC-KEY1-AAAA")
-        val bState = managerB.state.value as LicenseGateState.Locked
-        assertTrue(bState.errorMessage!!.contains("another device", ignoreCase = true))
-        assertNull(storageB.active)
-
-        // Reinstall on Device A (wiped local storage, same ANDROID_ID hash) 2h later -> keeps original 24h expiry!
-        clock.wallSec += 7200L
-        val reinstalledManagerA = LicenseManager(
-            InMemoryLicenseStorage(),
-            server,
-            StaticDeviceIdentityProvider(DeviceIdentityResult.Available(deviceAHash)),
-            clock
-        )
-        reinstalledManagerA.activateKey("SC-KEY1-AAAA")
-        val rState = reinstalledManagerA.state.value as LicenseGateState.Activated
-        assertEquals(1_700_000_000L + 86_400L, rState.expiresAtSec)
+        manager.activateKey("reg-valid-1111")
+        val state = manager.state.value as LicenseGateState.Activated
+        assertTrue(manager.isAuthorized())
+        assertEquals(RegaliaLicenseMessages.ACTIVATION_SUCCESS, state.justActivatedMessage)
+        // Stored key is encrypted, never raw plaintext
+        assertFalse(storage.rawEncryptedKey.isNullOrBlank())
+        assertFalse(storage.rawEncryptedKey!!.contains("REG-VALID-1111"))
+        assertEquals("REG-VALID-1111", storage.readActive()?.key)
     }
 
     @Test
-    fun periodicVerificationCatchesExpiryRevocationAndLimitsOfflineGrace() = runBlocking {
+    fun savedKeyAutoRetrievesAcrossAppRestartPhoneRebootAndAppUpdateWithOnlineCheck() = runBlocking {
         val clock = MutableClock()
         val server = FakeLicenseServer(clock)
-        server.db["SC-KEY2-BBBB"] = FakeLicenseServer.Entry()
+        server.db["REG-PERSIST-2222"] = FakeLicenseServer.Entry()
+        val storage = InMemoryEncryptedLicenseStorage()
+        val network = FakeNetworkMonitor(true)
 
-        val devHash = sha256Hex("shadow-chess-android-id-v1:device-a")
-        val storage = InMemoryLicenseStorage()
-        val manager = LicenseManager(
-            storage,
-            server,
-            StaticDeviceIdentityProvider(DeviceIdentityResult.Available(devHash)),
-            clock
-        )
+        val firstRun = LicenseManager(storage, server, devId(), network, clock)
+        firstRun.activateKey("REG-PERSIST-2222")
+        assertTrue(firstRun.isAuthorized())
 
-        manager.activateKey("SC-KEY2-BBBB")
-        assertTrue(manager.state.value is LicenseGateState.Activated)
-
-        // Temporary outage 1h later -> stays active with offline grace
-        server.forceOutage = true
+        // Simulate app restart 1 hour later
         clock.wallSec += 3600L
-        clock.elapsedMs += 3600_000L
-        manager.verifyOnStartupOrResume(forceNetwork = true)
-        val offlineState = manager.state.value as LicenseGateState.Activated
-        assertNotNull(offlineState.offlineWarning)
-        assertTrue(manager.isCurrentlyPermittedOffline())
+        clock.elapsedMs += 3_600_000L
+        val afterRestart = LicenseManager(storage, server, devId(), network, clock)
+        assertFalse(afterRestart.isAuthorized()) // Starts locked/checking until server responds
+        afterRestart.verifyOnStartupOrResume()
+        assertTrue(afterRestart.isAuthorized())
+        assertEquals(1, server.verifyCallCount)
 
-        // Outage continues past 4h grace window -> locks out and requires re-verification
-        clock.wallSec += 4L * 3600L
-        clock.elapsedMs += 4L * 3600_000L
-        manager.verifyOnStartupOrResume(forceNetwork = true)
-        val exhaustedState = manager.state.value as LicenseGateState.Locked
-        assertTrue(exhaustedState.canRetryVerify)
-        assertFalse(manager.isCurrentlyPermittedOffline())
+        // Simulate phone restart (monotonic uptime resets back to 5000ms) + app update
+        clock.wallSec += 3600L
+        clock.elapsedMs = 5_000L
+        val afterRebootAndUpdate = LicenseManager(storage, server, devId(), network, clock)
+        afterRebootAndUpdate.verifyOnStartupOrResume()
+        assertTrue(afterRebootAndUpdate.isAuthorized())
+        assertEquals(2, server.verifyCallCount)
+    }
 
-        // Network returns, but admin revoked key -> permanently rejected & storage cleared
-        server.forceOutage = false
-        server.db["SC-KEY2-BBBB"]!!.revoked = true
-        manager.verifyOnStartupOrResume(forceNetwork = true)
-        val revokedState = manager.state.value as LicenseGateState.Locked
-        assertTrue(revokedState.errorMessage!!.contains("revoked", ignoreCase = true))
-        assertNull(storage.active)
+    @Test
+    fun strictlyEnforcesZeroOfflineAccessWhenNoInternetOnStartupOrForegroundReturn() = runBlocking {
+        val clock = MutableClock()
+        val server = FakeLicenseServer(clock)
+        server.db["REG-ONLINE-3333"] = FakeLicenseServer.Entry()
+        val storage = InMemoryEncryptedLicenseStorage()
+        val network = FakeNetworkMonitor(true)
+        val manager = LicenseManager(storage, server, devId(), network, clock)
+
+        manager.activateKey("REG-ONLINE-3333")
+        assertTrue(manager.isAuthorized())
+
+        // User disables internet and returns to foreground (or restarts offline)
+        network.online = false
+        manager.verifyOnStartupOrResume()
+        val lockedOffline = manager.state.value as LicenseGateState.Locked
+        assertFalse(manager.isAuthorized())
+        assertEquals(RegaliaLicenseMessages.NO_INTERNET, lockedOffline.errorMessage)
+        assertTrue(lockedOffline.canRetryVerify)
+        assertTrue(lockedOffline.hasSavedKey) // Encrypted key stays saved for retry
+
+        // New launch while offline still stays strictly locked
+        val coldStartOffline = LicenseManager(storage, server, devId(), network, clock)
+        coldStartOffline.verifyOnStartupOrResume()
+        assertFalse(coldStartOffline.isAuthorized())
+        assertEquals(RegaliaLicenseMessages.NO_INTERNET, (coldStartOffline.state.value as LicenseGateState.Locked).errorMessage)
+
+        // Reconnect internet and retry -> server verifies and unlocks automatically
+        network.online = true
+        coldStartOffline.verifyOnStartupOrResume()
+        assertTrue(coldStartOffline.isAuthorized())
+    }
+
+    @Test
+    fun exactMessagesShownForInvalidExpiredRevokedServerOutageAndDeviceMismatch() = runBlocking {
+        val clock = MutableClock()
+        val server = FakeLicenseServer(clock)
+        server.db["REG-EXP-4444"] = FakeLicenseServer.Entry()
+        server.db["REG-REV-5555"] = FakeLicenseServer.Entry()
+        server.db["REG-DEV-6666"] = FakeLicenseServer.Entry()
+        val network = FakeNetworkMonitor(true)
+        val storage = InMemoryEncryptedLicenseStorage()
+        val manager = LicenseManager(storage, server, devId("dev-1"), network, clock)
+
+        // 1. Invalid key
+        manager.activateKey("REG-DOES-NOT-EXIST")
+        assertEquals(RegaliaLicenseMessages.INVALID_KEY, (manager.state.value as LicenseGateState.Locked).errorMessage)
+        assertFalse(manager.isAuthorized())
+
+        // 2. Server unavailable (5xx / timeout)
+        server.forceServerUnavailable = true
+        manager.activateKey("REG-EXP-4444")
+        assertEquals(RegaliaLicenseMessages.SERVER_UNAVAILABLE, (manager.state.value as LicenseGateState.Locked).errorMessage)
+        server.forceServerUnavailable = false
+
+        // 3. Expired key detected on resume/startup
+        manager.activateKey("REG-EXP-4444")
+        assertTrue(manager.isAuthorized())
+        clock.wallSec += 86_500L
+        manager.verifyOnStartupOrResume()
+        assertFalse(manager.isAuthorized())
+        assertEquals(RegaliaLicenseMessages.EXPIRED_KEY, (manager.state.value as LicenseGateState.Locked).errorMessage)
+        assertNull(storage.readActive())
+
+        // 4. Revoked key detected on verification
+        manager.activateKey("REG-REV-5555")
+        assertTrue(manager.isAuthorized())
+        server.db["REG-REV-5555"]!!.revoked = true
+        manager.verifyOnStartupOrResume()
+        assertFalse(manager.isAuthorized())
+        assertEquals(RegaliaLicenseMessages.REVOKED_KEY, (manager.state.value as LicenseGateState.Locked).errorMessage)
+        assertNull(storage.readActive())
+
+        // 5. Device limit reached (another device tries same key)
+        manager.activateKey("REG-DEV-6666")
+        assertTrue(manager.isAuthorized())
+        val secondDeviceManager = LicenseManager(
+            InMemoryEncryptedLicenseStorage(),
+            server,
+            devId("dev-2"),
+            network,
+            clock
+        )
+        secondDeviceManager.activateKey("REG-DEV-6666")
+        assertFalse(secondDeviceManager.isAuthorized())
+        assertEquals(
+            RegaliaLicenseMessages.DEVICE_LIMIT_REACHED,
+            (secondDeviceManager.state.value as LicenseGateState.Locked).errorMessage
+        )
+    }
+
+    @Test
+    fun concurrentResumeAndStartupVerificationsSerializeCleanlyViaMutex() = runBlocking {
+        val clock = MutableClock()
+        val server = FakeLicenseServer(clock).apply { artificialDelayMs = 25L }
+        server.db["REG-SYNC-7777"] = FakeLicenseServer.Entry()
+        val storage = InMemoryEncryptedLicenseStorage()
+        val network = FakeNetworkMonitor(true)
+        val manager = LicenseManager(storage, server, devId(), network, clock)
+
+        manager.activateKey("REG-SYNC-7777")
+        val calls = listOf(
+            async { manager.verifyOnStartupOrResume() },
+            async { manager.verifyOnStartupOrResume() }
+        )
+        calls.awaitAll()
+        assertTrue(manager.isAuthorized())
+        assertEquals(2, server.verifyCallCount)
+        assertNotEquals(0L, storage.readActive()?.lastVerifiedWallSec ?: 0L)
     }
 }

@@ -44,6 +44,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -56,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -70,10 +72,17 @@ import com.example.chess.PieceColor
 import com.example.data.BlunderSensitivity
 import com.example.data.BoardThemeId
 import com.example.engine.EngineStatus
-import com.example.ui.theme.CharcoalCard
-import com.example.ui.theme.CharcoalDeep
-import com.example.ui.theme.CharcoalElevated
 import com.example.ui.theme.MonoFontFamily
+import com.example.ui.theme.RegaliaBackgroundBrush
+import com.example.ui.theme.RegaliaBlack
+import com.example.ui.theme.RegaliaCard
+import com.example.ui.theme.RegaliaElevated
+import com.example.ui.theme.RegaliaLavender
+import com.example.ui.theme.RegaliaPurpleBorder
+import com.example.ui.theme.RegaliaPurplePrimary
+import com.example.ui.theme.RegaliaTextPrimary
+import com.example.ui.theme.RegaliaTextSecondary
+import com.example.ui.theme.regaliaButtonGradient
 import kotlin.math.roundToInt
 
 @Composable
@@ -105,11 +114,7 @@ fun HomeScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(CharcoalDeep, Color(0xFF10151D), CharcoalDeep)
-                )
-            ),
+            .background(RegaliaBackgroundBrush),
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
@@ -204,10 +209,10 @@ private fun ColorSelectionCard(
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = CharcoalCard,
+        color = RegaliaCard,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
+            .border(1.dp, RegaliaPurpleBorder, RoundedCornerShape(18.dp))
             .testTag("color_selection_card")
     ) {
         Column(
@@ -239,7 +244,7 @@ private fun ColorSelectionCard(
                     val selected = myColor == color
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = if (selected) accentColor.copy(alpha = 0.16f) else CharcoalElevated,
+                        color = if (selected) accentColor.copy(alpha = 0.18f) else RegaliaElevated,
                         modifier = Modifier
                             .weight(1f)
                             .border(
@@ -306,20 +311,20 @@ private fun HeroBannerCard(
     val accent = uiState.settings.boardTheme.accentColor
     Surface(
         shape = RoundedCornerShape(22.dp),
-        color = CharcoalCard,
-        tonalElevation = 4.dp,
+        color = RegaliaCard,
+        tonalElevation = 6.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(22.dp))
+            .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(22.dp))
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(164.dp)
+                    .height(168.dp)
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.img_chess_hero_banner_1796757525526),
+                    painter = painterResource(id = R.drawable.regalia_hero_banner_1797342600794),
                     contentDescription = stringResource(R.string.cd_hero_banner),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -330,9 +335,9 @@ private fun HeroBannerCard(
                         .background(
                             Brush.horizontalGradient(
                                 colors = listOf(
-                                    Color(0xF00B0E14),
-                                    Color(0xC00B0E14),
-                                    Color(0x400B0E14)
+                                    Color(0xF506050A),
+                                    Color(0xCC0A0712),
+                                    Color(0x4506050A)
                                 )
                             )
                         )
@@ -346,32 +351,33 @@ private fun HeroBannerCard(
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Image(
-                        painter = painterResource(id = R.drawable.ic_shadow_chess_logo_1796757528116),
+                        painter = painterResource(id = R.drawable.regalia_knight_logo_1797342601061),
                         contentDescription = stringResource(R.string.cd_app_logo),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(64.dp)
+                            .size(66.dp)
+                            .shadow(12.dp, RoundedCornerShape(16.dp), ambientColor = accent, spotColor = accent)
                             .clip(RoundedCornerShape(16.dp))
-                            .border(1.5.dp, accent.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
+                            .border(1.5.dp, accent.copy(alpha = 0.8f), RoundedCornerShape(16.dp))
                     )
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = "Shadow Chess",
+                            text = "REGALIA",
                             style = MaterialTheme.typography.displaySmall,
-                            color = Color.White
+                            color = RegaliaTextPrimary
                         )
                         Text(
-                            text = "Assistant • Offline Stockfish 19",
+                            text = "Tactical Chess Assistant",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = accent
+                            color = RegaliaLavender
                         )
                         Text(
-                            text = "Float over any chess app, enter opponent moves, and see your best reply instantly.",
+                            text = "Float over any chess app, enter opponent moves, and reveal your strongest reply instantly.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = RegaliaTextSecondary
                         )
                     }
                 }
@@ -387,36 +393,60 @@ private fun HeroBannerCard(
                     Text(
                         text = licenseExpiryText,
                         style = MaterialTheme.typography.labelSmall,
-                        color = accent,
+                        color = RegaliaLavender,
                         modifier = Modifier.testTag("home_license_expiry_text")
                     )
                 }
                 Button(
                     onClick = onStartOrStopOverlay,
                     shape = RoundedCornerShape(14.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (uiState.isOverlayActive) MaterialTheme.colorScheme.error else accent,
-                        contentColor = CharcoalDeep
+                        containerColor = Color.Transparent,
+                        contentColor = RegaliaTextPrimary
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
                         .testTag("start_floating_board_button")
                 ) {
-                    Icon(
-                        imageVector = if (uiState.isOverlayActive) Icons.Default.Close else Icons.Default.Layers,
-                        contentDescription = null
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = when {
-                            uiState.isOverlayActive -> "Stop Floating Board"
-                            hasOverlayPermission -> "Start Floating Board"
-                            else -> "Grant Permission & Start Floating Board"
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                brush = if (uiState.isOverlayActive) {
+                                    Brush.horizontalGradient(
+                                        listOf(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.error.copy(alpha = 0.85f))
+                                    )
+                                } else {
+                                    regaliaButtonGradient(accent)
+                                },
+                                shape = RoundedCornerShape(14.dp)
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = if (uiState.isOverlayActive) Icons.Default.Close else Icons.Default.Layers,
+                                contentDescription = null,
+                                tint = if (uiState.isOverlayActive) RegaliaBlack else RegaliaTextPrimary
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = when {
+                                    uiState.isOverlayActive -> "Stop Floating Board"
+                                    hasOverlayPermission -> "Start Floating Board"
+                                    else -> "Grant Permission & Start Floating Board"
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (uiState.isOverlayActive) RegaliaBlack else RegaliaTextPrimary
+                            )
+                        }
+                    }
                 }
 
                 Row(
@@ -475,10 +505,10 @@ private fun EngineStatusCard(
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = CharcoalCard,
+        color = RegaliaCard,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
+            .border(1.dp, RegaliaPurpleBorder, RoundedCornerShape(18.dp))
             .testTag("home_engine_status_card")
     ) {
         Column(
@@ -498,7 +528,7 @@ private fun EngineStatusCard(
                         modifier = Modifier
                             .size(38.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(CharcoalElevated),
+                            .background(RegaliaElevated),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -509,14 +539,14 @@ private fun EngineStatusCard(
                     }
                     Column {
                         Text(
-                            text = "Engine Status",
+                            text = "Analysis Engine",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             text = when (status) {
-                                is EngineStatus.Initializing -> "Loading local Stockfish 19 WASM..."
-                                is EngineStatus.Ready -> "${status.engineName} • Ready (Offline)"
+                                is EngineStatus.Initializing -> "Initializing local tactical engine..."
+                                is EngineStatus.Ready -> "${status.engineName} • Ready"
                                 is EngineStatus.Analyzing -> "${status.engineName} • Searching depth ${status.depth}"
                                 is EngineStatus.Error -> status.message
                             },
@@ -551,7 +581,7 @@ private fun EngineStatusCard(
             if (analysis != null) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = CharcoalElevated,
+                    color = RegaliaElevated,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -596,13 +626,13 @@ private fun OverlayPermissionCard(
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = CharcoalCard,
+        color = RegaliaCard,
         modifier = Modifier
             .fillMaxWidth()
             .border(
                 width = 1.dp,
                 color = if (hasOverlayPermission) {
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
                 } else {
                     MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)
                 },
@@ -650,7 +680,7 @@ private fun OverlayPermissionCard(
             if (!hasOverlayPermission) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = CharcoalElevated,
+                    color = RegaliaElevated,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -668,7 +698,7 @@ private fun OverlayPermissionCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "2. Find Shadow Chess Assistant in the system list.",
+                            text = "2. Find REGALIA in the system list.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -710,10 +740,10 @@ private fun SearchDepthCard(
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = CharcoalCard,
+        color = RegaliaCard,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
+            .border(1.dp, RegaliaPurpleBorder, RoundedCornerShape(18.dp))
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -745,7 +775,7 @@ private fun SearchDepthCard(
 
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = CharcoalElevated
+                    color = RegaliaElevated
                 ) {
                     Text(
                         text = "d$sliderDepth",
@@ -784,7 +814,7 @@ private fun SearchDepthCard(
                     val selected = sliderDepth == depth
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = if (selected) accentColor.copy(alpha = 0.2f) else CharcoalElevated,
+                        color = if (selected) accentColor.copy(alpha = 0.2f) else RegaliaElevated,
                         modifier = Modifier
                             .weight(1f)
                             .border(
@@ -826,10 +856,10 @@ private fun BoardThemeCard(
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = CharcoalCard,
+        color = RegaliaCard,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
+            .border(1.dp, RegaliaPurpleBorder, RoundedCornerShape(18.dp))
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -857,7 +887,7 @@ private fun BoardThemeCard(
                             val isSelected = theme == selectedTheme
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = if (isSelected) CharcoalElevated else MaterialTheme.colorScheme.surface,
+                                color = if (isSelected) RegaliaElevated else MaterialTheme.colorScheme.surface,
                                 modifier = Modifier
                                     .weight(1f)
                                     .border(
@@ -905,6 +935,9 @@ private fun BoardThemeCard(
                                     }
                                 }
                             }
+                        }
+                        if (rowThemes.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }
@@ -956,10 +989,10 @@ private fun AnalysisFeaturesSettingsCard(
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = CharcoalCard,
+        color = RegaliaCard,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
+            .border(1.dp, RegaliaPurpleBorder, RoundedCornerShape(18.dp))
             .testTag("analysis_features_settings_card")
     ) {
         Column(
@@ -987,7 +1020,7 @@ private fun AnalysisFeaturesSettingsCard(
 
             FeatureToggleRow(
                 title = "Top 3 Candidate Moves",
-                subtitle = "Show Stockfish's top 3 moves with individual scores",
+                subtitle = "Show the top 3 strongest moves with individual evaluations",
                 checked = s.enableTop3Moves,
                 onCheckedChange = onToggleTop3Moves,
                 testTag = "switch_top3_moves"
@@ -1019,7 +1052,7 @@ private fun AnalysisFeaturesSettingsCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(CharcoalElevated)
+                        .background(RegaliaElevated)
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -1036,7 +1069,7 @@ private fun AnalysisFeaturesSettingsCard(
                             val selected = s.blunderSensitivity == level
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = if (selected) accent.copy(alpha = 0.2f) else CharcoalCard,
+                                color = if (selected) accent.copy(alpha = 0.2f) else RegaliaCard,
                                 modifier = Modifier
                                     .weight(1f)
                                     .border(
@@ -1065,7 +1098,7 @@ private fun AnalysisFeaturesSettingsCard(
 
             FeatureToggleRow(
                 title = "Move Explanations",
-                subtitle = "Explain Stockfish's top move using board-verified concepts",
+                subtitle = "Explain REGALIA's top move using board-verified concepts",
                 checked = s.enableMoveExplanations,
                 onCheckedChange = onToggleMoveExplanations,
                 testTag = "switch_move_explanations"
@@ -1079,7 +1112,7 @@ private fun AnalysisFeaturesSettingsCard(
             )
             FeatureToggleRow(
                 title = "Analysis Accuracy Comparison",
-                subtitle = "Compare moves (Best to Blunder) against Stockfish",
+                subtitle = "Compare played moves (Best to Blunder) against engine analysis",
                 checked = s.enableAccuracyComparison,
                 onCheckedChange = onToggleAccuracyComparison,
                 testTag = "switch_accuracy_comparison"
@@ -1122,6 +1155,12 @@ private fun FeatureToggleRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = RegaliaTextPrimary,
+                checkedTrackColor = RegaliaPurplePrimary,
+                uncheckedThumbColor = RegaliaLavender,
+                uncheckedTrackColor = RegaliaElevated
+            ),
             modifier = Modifier.testTag(testTag)
         )
     }

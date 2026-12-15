@@ -199,7 +199,10 @@ class ShadowChessRobolectricTest {
 
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("dark_activation_screen").assertIsDisplayed()
+        composeRule.onNodeWithText("Welcome to REGALIA").assertIsDisplayed()
+        composeRule.onNodeWithTag("network_status_indicator").assertIsDisplayed()
         composeRule.onNodeWithTag("license_key_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("toggle_key_visibility_button").assertIsDisplayed()
         composeRule.onNodeWithTag("activate_license_button").assertIsDisplayed()
         composeRule.onNodeWithTag("license_expiry_info").assertIsDisplayed()
         composeRule.onNodeWithTag("telegram_bot_link").assertIsDisplayed()
@@ -218,7 +221,8 @@ class ShadowChessRobolectricTest {
         }
 
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Shadow Chess").assertIsDisplayed()
+        composeRule.onNodeWithText("REGALIA").assertIsDisplayed()
+        composeRule.onNodeWithText("Stockfish 19", substring = true).assertDoesNotExist()
         composeRule.onNodeWithTag("color_selection_card").assertIsDisplayed()
         composeRule.onNodeWithTag("start_floating_board_button").assertIsDisplayed()
 

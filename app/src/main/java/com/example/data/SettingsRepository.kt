@@ -24,6 +24,16 @@ enum class BoardThemeId(
     val bestMoveArrow: Color,
     val accentColor: Color
 ) {
+    REGALIA_ROYAL(
+        title = "Regalia Violet",
+        subtitle = "Soft ivory & muted royal plum",
+        lightSquare = Color(0xFFEBE6F5),
+        darkSquare = Color(0xFF5D4B7E),
+        selectedSquare = Color(0xFFA855F7),
+        lastMoveSquare = Color(0x889333EA),
+        bestMoveArrow = Color(0xFFC084FC),
+        accentColor = Color(0xFFA855F7)
+    ),
     CLASSIC_EMERALD(
         title = "Emerald & Cream",
         subtitle = "Tournament green & warm ivory",
@@ -75,7 +85,7 @@ enum class BlunderSensitivity(val label: String, val shortLabel: String, val thr
 data class AssistantSettings(
     val myColor: com.example.chess.PieceColor = com.example.chess.PieceColor.WHITE,
     val searchDepth: Int = 12,
-    val boardTheme: BoardThemeId = BoardThemeId.CLASSIC_EMERALD,
+    val boardTheme: BoardThemeId = BoardThemeId.REGALIA_ROYAL,
     val showCoordinates: Boolean = true,
     val showBestMoveArrow: Boolean = true,
     val enableTop3Moves: Boolean = false,

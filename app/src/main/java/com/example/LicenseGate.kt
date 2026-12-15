@@ -3,6 +3,11 @@ package com.example
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -36,10 +42,15 @@ import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -58,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -68,6 +80,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -78,13 +92,21 @@ import com.example.licensing.LicenseManager
 import com.example.licensing.TELEGRAM_BOT_URL
 import com.example.licensing.TELEGRAM_BOT_USERNAME
 import com.example.service.FloatingChessService
-import com.example.ui.theme.CharcoalBorder
-import com.example.ui.theme.CharcoalCard
-import com.example.ui.theme.CharcoalDeep
-import com.example.ui.theme.CharcoalElevated
-import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.MonoFontFamily
-import com.example.ui.theme.ShadowChessTheme
+import com.example.ui.theme.RegaliaBackgroundBrush
+import com.example.ui.theme.RegaliaBlack
+import com.example.ui.theme.RegaliaBorder
+import com.example.ui.theme.RegaliaCard
+import com.example.ui.theme.RegaliaElevated
+import com.example.ui.theme.RegaliaLavender
+import com.example.ui.theme.RegaliaPurpleBorder
+import com.example.ui.theme.RegaliaPurplePrimary
+import com.example.ui.theme.RegaliaSuccess
+import com.example.ui.theme.RegaliaTextPrimary
+import com.example.ui.theme.RegaliaTextSecondary
+import com.example.ui.theme.RegaliaTheme
+import com.example.ui.theme.RegaliaViolet
+import com.example.ui.theme.regaliaButtonGradient
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -96,109 +118,219 @@ fun LicenseGate(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-    val manager = remember(licenseManagerOverride) {
-        licenseManagerOverride ?: LicenseManager.createDefault(context)
+    val manager = remember(licenseManagerOverride, context) {
+        licenseManagerOverride
+            ?: (context.applicationContext as? ShadowChessApp)?.licenseManager
+            ?: LicenseManager.createDefault(context)
     }
     val gateState by manager.state.collectAsStateWithLifecycle()
+    val isOnline by manager.isOnlineFlow.collectAsStateWithLifecycle()
 
     LaunchedEffect(manager) {
-        manager.verifyOnStartupOrResume(forceNetwork = true)
+        manager.verifyOnStartupOrResume(showCheckingWhenLocked = true)
     }
 
-    // Periodic backend re-verification while app stays open
+    // Immediate offline enforcement: losing internet while unlocked revokes access and requests online verification
+    LaunchedEffect(manager, gateState is LicenseGateState.Activated, isOnline) {
+        if (gateState is LicenseGateState.Activated && !isOnline) {
+            manager.verifyOnStartupOrResume(showCheckingWhenLocked = false)
+        }
+    }
+
+    // Periodic live server verification while app stays open
     val isActivated = gateState is LicenseGateState.Activated
     LaunchedEffect(manager, isActivated) {
         if (!isActivated) return@LaunchedEffect
         while (true) {
             delay(LicenseManager.PERIODIC_VERIFY_INTERVAL_MS)
-            manager.verifyOnStartupOrResume(forceNetwork = true)
+            manager.verifyOnStartupOrResume(showCheckingWhenLocked = false)
         }
     }
 
-    // Stop active floating overlay immediately if key expires or is revoked
+    // Stop active floating overlay immediately if not authorized
     LaunchedEffect(gateState) {
         if (gateState is LicenseGateState.Locked) {
             runCatching { FloatingChessService.stop(context) }
         }
     }
 
+    // Re-verify online with the server on every return from background
     DisposableEffect(lifecycleOwner, manager) {
+        var hasPaused = false
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                scope.launch { manager.verifyOnStartupOrResume(forceNetwork = false) }
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> hasPaused = true
+                Lifecycle.Event.ON_RESUME -> {
+                    if (hasPaused) {
+                        hasPaused = false
+                        scope.launch { manager.verifyOnStartupOrResume(showCheckingWhenLocked = false) }
+                    }
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Brief success confirmation before transitioning into the main app
+    // Show activation welcome briefly before entering the unlocked app
     val activatedState = gateState as? LicenseGateState.Activated
     LaunchedEffect(activatedState?.justActivatedMessage) {
         if (activatedState?.justActivatedMessage != null) {
-            delay(650L)
+            delay(750L)
             manager.acknowledgeActivationBanner()
         }
     }
 
-    ShadowChessTheme {
-        when (val state = gateState) {
-            is LicenseGateState.Activated -> {
-                if (state.justActivatedMessage != null) {
+    // Prevent Back button bypass whenever app is Checking or Locked
+    if (gateState !is LicenseGateState.Activated || activatedState?.justActivatedMessage != null) {
+        BackHandler(enabled = true) { /* License activation required */ }
+    }
+
+    RegaliaTheme {
+        AnimatedContent(
+            targetState = when (val state = gateState) {
+                is LicenseGateState.Activated -> if (state.justActivatedMessage != null) "welcome" else "unlocked"
+                is LicenseGateState.Checking -> "splash"
+                is LicenseGateState.Locked -> "locked"
+            },
+            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            label = "regalia_license_gate_transition"
+        ) { phase ->
+            when (phase) {
+                "unlocked" -> {
+                    val active = gateState as? LicenseGateState.Activated
+                    val expirySummary = active?.let {
+                        LicenseManager.formatExpiryNote(
+                            it.expiresAtSec,
+                            System.currentTimeMillis() / 1000L
+                        )
+                    }
+                    content(expirySummary)
+                }
+
+                "splash" -> {
+                    val checking = gateState as? LicenseGateState.Checking
+                    RegaliaSplashScreen(
+                        statusMessage = checking?.message ?: "Verifying your REGALIA license...",
+                        isOnline = isOnline
+                    )
+                }
+
+                "welcome" -> {
+                    val active = gateState as? LicenseGateState.Activated
                     DarkActivationScreen(
                         isChecking = false,
                         isSubmitting = false,
                         errorMessage = null,
-                        successMessage = state.justActivatedMessage,
-                        expiryInfo = LicenseManager.formatExpiryNote(
-                            state.expiresAtSec,
-                            System.currentTimeMillis() / 1000L
-                        ),
+                        successMessage = active?.justActivatedMessage,
+                        expiryInfo = active?.let {
+                            LicenseManager.formatExpiryNote(
+                                it.expiresAtSec,
+                                System.currentTimeMillis() / 1000L
+                            )
+                        },
                         canRetryVerify = false,
+                        isOnline = isOnline,
                         onActivate = {},
                         onRetryVerify = {}
                     )
-                } else {
-                    val expirySummary = buildString {
-                        append(
-                            LicenseManager.formatExpiryNote(
-                                state.expiresAtSec,
-                                System.currentTimeMillis() / 1000L
-                            )
-                        )
-                        if (!state.offlineWarning.isNullOrBlank()) {
-                            append(" • Offline grace")
+                }
+
+                else -> {
+                    val locked = gateState as? LicenseGateState.Locked
+                    DarkActivationScreen(
+                        isChecking = false,
+                        isSubmitting = locked?.isSubmitting == true,
+                        errorMessage = locked?.errorMessage,
+                        successMessage = null,
+                        expiryInfo = locked?.expiryInfo,
+                        canRetryVerify = locked?.canRetryVerify == true,
+                        isOnline = isOnline,
+                        onActivate = { key -> scope.launch { manager.activateKey(key) } },
+                        onRetryVerify = {
+                            scope.launch { manager.verifyOnStartupOrResume(showCheckingWhenLocked = true) }
                         }
-                    }
-                    content(expirySummary)
+                    )
                 }
             }
+        }
+    }
+}
 
-            is LicenseGateState.Checking -> {
-                DarkActivationScreen(
-                    isChecking = true,
-                    isSubmitting = false,
-                    errorMessage = null,
-                    successMessage = null,
-                    expiryInfo = null,
-                    canRetryVerify = false,
-                    onActivate = {},
-                    onRetryVerify = {}
+@Composable
+fun RegaliaSplashScreen(
+    statusMessage: String,
+    isOnline: Boolean
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(RegaliaBackgroundBrush)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .testTag("regalia_splash_screen"),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+            modifier = Modifier.padding(24.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(116.dp)
+                    .shadow(18.dp, RoundedCornerShape(28.dp), ambientColor = RegaliaPurplePrimary, spotColor = RegaliaPurplePrimary)
+                    .clip(RoundedCornerShape(28.dp))
+                    .border(1.5.dp, RegaliaPurplePrimary.copy(alpha = 0.8f), RoundedCornerShape(28.dp))
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.regalia_knight_logo_1797342601061),
+                    contentDescription = stringResource(R.string.cd_app_logo),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
                 )
             }
 
-            is LicenseGateState.Locked -> {
-                DarkActivationScreen(
-                    isChecking = false,
-                    isSubmitting = state.isSubmitting,
-                    errorMessage = state.errorMessage,
-                    successMessage = null,
-                    expiryInfo = state.expiryInfo,
-                    canRetryVerify = state.canRetryVerify,
-                    onActivate = { key -> scope.launch { manager.activateKey(key) } },
-                    onRetryVerify = { scope.launch { manager.verifyOnStartupOrResume(forceNetwork = true) } }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "REGALIA",
+                    style = MaterialTheme.typography.displaySmall,
+                    color = RegaliaTextPrimary
+                )
+                Text(
+                    text = "Precision Chess Mastery",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = RegaliaLavender
                 )
             }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(RegaliaCard)
+                    .border(1.dp, RegaliaPurpleBorder, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier
+                        .size(18.dp)
+                        .testTag("license_loading_indicator"),
+                    strokeWidth = 2.dp,
+                    color = RegaliaPurplePrimary
+                )
+                Text(
+                    text = statusMessage,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = RegaliaTextSecondary
+                )
+            }
+
+            NetworkStatusBadge(isOnline = isOnline)
         }
     }
 }
@@ -211,11 +343,13 @@ fun DarkActivationScreen(
     successMessage: String?,
     expiryInfo: String?,
     canRetryVerify: Boolean,
+    isOnline: Boolean = true,
     onActivate: (String) -> Unit,
     onRetryVerify: () -> Unit
 ) {
     val context = LocalContext.current
     var keyInput by rememberSaveable { mutableStateOf("") }
+    var isKeyVisible by rememberSaveable { mutableStateOf(false) }
     var linkFeedback by remember { mutableStateOf<String?>(null) }
 
     fun openTelegramBot() {
@@ -231,11 +365,7 @@ fun DarkActivationScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(CharcoalDeep, Color(0xFF101620), CharcoalDeep)
-                )
-            )
+            .background(RegaliaBackgroundBrush)
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .testTag("dark_activation_screen"),
         contentAlignment = Alignment.Center
@@ -249,42 +379,49 @@ fun DarkActivationScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Branding header
-            Image(
-                painter = painterResource(id = R.drawable.ic_shadow_chess_logo_1796757528116),
-                contentDescription = stringResource(R.string.cd_app_logo),
-                contentScale = ContentScale.Crop,
+            // Crowned knight logo with subtle electric purple glow
+            Box(
                 modifier = Modifier
-                    .size(78.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .border(1.5.dp, EmeraldPrimary.copy(alpha = 0.7f), RoundedCornerShape(20.dp))
+                    .size(88.dp)
+                    .shadow(16.dp, RoundedCornerShape(22.dp), ambientColor = RegaliaPurplePrimary, spotColor = RegaliaPurplePrimary)
+                    .clip(RoundedCornerShape(22.dp))
+                    .border(1.5.dp, RegaliaPurplePrimary.copy(alpha = 0.85f), RoundedCornerShape(22.dp))
                     .testTag("activation_logo")
-            )
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.regalia_knight_logo_1797342601061),
+                    contentDescription = stringResource(R.string.cd_app_logo),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "Shadow Chess",
+                    text = "Welcome to REGALIA",
                     style = MaterialTheme.typography.displaySmall,
-                    color = MaterialTheme.colorScheme.onBackground
+                    color = RegaliaTextPrimary
                 )
                 Text(
-                    text = "License Activation Required",
+                    text = "Online License Verification",
                     style = MaterialTheme.typography.titleMedium,
-                    color = EmeraldPrimary
+                    color = RegaliaLavender
                 )
             }
 
-            // Main dark activation card
+            NetworkStatusBadge(isOnline = isOnline)
+
+            // Main dark purple-bordered activation card
             Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = CharcoalCard,
-                tonalElevation = 4.dp,
+                shape = RoundedCornerShape(22.dp),
+                color = RegaliaCard,
+                tonalElevation = 6.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, CharcoalBorder, RoundedCornerShape(20.dp))
+                    .border(1.dp, RegaliaPurpleBorder, RoundedCornerShape(22.dp))
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
@@ -303,20 +440,20 @@ fun DarkActivationScreen(
                                     .size(22.dp)
                                     .testTag("license_loading_indicator"),
                                 strokeWidth = 2.5.dp,
-                                color = EmeraldPrimary
+                                color = RegaliaPurplePrimary
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
                                 text = "Verifying device license...",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = RegaliaTextPrimary
                             )
                         }
                     } else {
                         Text(
-                            text = "Enter an unused activation key to unlock Shadow Chess on this device.",
+                            text = "Enter your REGALIA activation key to verify this device online.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = RegaliaTextSecondary
                         )
 
                         OutlinedTextField(
@@ -328,8 +465,25 @@ fun DarkActivationScreen(
                                 Icon(
                                     imageVector = Icons.Default.Key,
                                     contentDescription = null,
-                                    tint = EmeraldPrimary
+                                    tint = RegaliaPurplePrimary
                                 )
+                            },
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = { isKeyVisible = !isKeyVisible },
+                                    modifier = Modifier.testTag("toggle_key_visibility_button")
+                                ) {
+                                    Icon(
+                                        imageVector = if (isKeyVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                        contentDescription = if (isKeyVisible) "Hide activation key" else "Show activation key",
+                                        tint = RegaliaLavender
+                                    )
+                                }
+                            },
+                            visualTransformation = if (isKeyVisible) {
+                                VisualTransformation.None
+                            } else {
+                                PasswordVisualTransformation()
                             },
                             singleLine = true,
                             enabled = !isSubmitting && successMessage == null,
@@ -345,13 +499,15 @@ fun DarkActivationScreen(
                                 }
                             ),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = EmeraldPrimary,
-                                unfocusedBorderColor = CharcoalBorder,
-                                focusedLabelColor = EmeraldPrimary,
-                                unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                                unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                                cursorColor = EmeraldPrimary
+                                focusedBorderColor = RegaliaPurplePrimary,
+                                unfocusedBorderColor = RegaliaBorder,
+                                focusedLabelColor = RegaliaLavender,
+                                unfocusedLabelColor = RegaliaTextSecondary,
+                                focusedTextColor = RegaliaTextPrimary,
+                                unfocusedTextColor = RegaliaTextPrimary,
+                                cursorColor = RegaliaPurplePrimary,
+                                focusedContainerColor = RegaliaElevated.copy(alpha = 0.45f),
+                                unfocusedContainerColor = RegaliaElevated.copy(alpha = 0.25f)
                             ),
                             textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = MonoFontFamily),
                             modifier = Modifier
@@ -359,52 +515,86 @@ fun DarkActivationScreen(
                                 .testTag("license_key_input")
                         )
 
+                        val canSubmit = keyInput.isNotBlank() && !isSubmitting && successMessage == null
                         Button(
                             onClick = { onActivate(keyInput) },
-                            enabled = keyInput.isNotBlank() && !isSubmitting && successMessage == null,
+                            enabled = canSubmit,
                             shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = EmeraldPrimary,
-                                contentColor = CharcoalDeep,
-                                disabledContainerColor = CharcoalElevated,
-                                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                containerColor = Color.Transparent,
+                                contentColor = RegaliaTextPrimary,
+                                disabledContainerColor = RegaliaElevated,
+                                disabledContentColor = RegaliaTextSecondary.copy(alpha = 0.6f)
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(52.dp)
                                 .testTag("activate_license_button")
                         ) {
-                            if (isSubmitting) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .testTag("license_loading_indicator"),
-                                    strokeWidth = 2.5.dp,
-                                    color = EmeraldPrimary
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text("Activating...", style = MaterialTheme.typography.labelLarge)
-                            } else {
-                                Text(
-                                    text = "Activate Key",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold
-                                )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        brush = if (canSubmit) {
+                                            regaliaButtonGradient(RegaliaPurplePrimary)
+                                        } else {
+                                            Brush.horizontalGradient(listOf(RegaliaElevated, RegaliaElevated))
+                                        },
+                                        shape = RoundedCornerShape(14.dp)
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isSubmitting) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier
+                                                .size(20.dp)
+                                                .testTag("license_loading_indicator"),
+                                            strokeWidth = 2.5.dp,
+                                            color = RegaliaLavender
+                                        )
+                                        Text(
+                                            text = "Verifying online...",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = RegaliaTextPrimary
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = "Activate",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (canSubmit) RegaliaTextPrimary else RegaliaTextSecondary
+                                    )
+                                }
                             }
                         }
 
-                        if (canRetryVerify && !isSubmitting) {
+                        if ((canRetryVerify || !errorMessage.isNullOrBlank()) && !isSubmitting && successMessage == null) {
                             OutlinedButton(
                                 onClick = onRetryVerify,
                                 shape = RoundedCornerShape(12.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, RegaliaPurpleBorder),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(48.dp)
                                     .testTag("retry_verify_license_button")
                             ) {
-                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = null,
+                                    tint = RegaliaLavender,
+                                    modifier = Modifier.size(18.dp)
+                                )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Retry Saved Key Verification")
+                                Text(
+                                    text = if (canRetryVerify) "Retry Online Verification" else "Retry Connection Check",
+                                    color = RegaliaLavender
+                                )
                             }
                         }
 
@@ -415,20 +605,20 @@ fun DarkActivationScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(EmeraldPrimary.copy(alpha = 0.14f))
-                                    .border(1.dp, EmeraldPrimary.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                    .background(RegaliaPurplePrimary.copy(alpha = 0.16f))
+                                    .border(1.dp, RegaliaPurplePrimary.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
                                     .padding(12.dp)
                                     .testTag("license_success_message")
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.CheckCircle,
                                     contentDescription = null,
-                                    tint = EmeraldPrimary
+                                    tint = RegaliaSuccess
                                 )
                                 Text(
                                     text = successMessage,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = RegaliaTextPrimary
                                 )
                             }
                         }
@@ -441,7 +631,7 @@ fun DarkActivationScreen(
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(MaterialTheme.colorScheme.errorContainer)
-                                    .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                                    .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
                                     .padding(12.dp)
                                     .testTag("license_error_message")
                             ) {
@@ -459,12 +649,13 @@ fun DarkActivationScreen(
                         }
                     }
 
-                    // Expiry information block
+                    // License protection & expiry block
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = CharcoalElevated,
+                        color = RegaliaElevated,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .border(1.dp, RegaliaBorder, RoundedCornerShape(12.dp))
                             .testTag("license_expiry_info")
                     ) {
                         Row(
@@ -475,19 +666,19 @@ fun DarkActivationScreen(
                             Icon(
                                 imageVector = Icons.Default.Schedule,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
+                                tint = RegaliaLavender,
                                 modifier = Modifier.size(18.dp)
                             )
                             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(
                                     text = expiryInfo ?: "24-Hour Single-Device License",
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = RegaliaTextPrimary
                                 )
                                 Text(
-                                    text = "Each key activates once on a single device and expires 24 hours after its first activation.",
+                                    text = "Keys are encrypted locally with Android Keystore and verified online on every launch.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = RegaliaTextSecondary
                                 )
                             }
                         }
@@ -495,14 +686,14 @@ fun DarkActivationScreen(
                 }
             }
 
-            // Telegram Key Bot card
+            // Get Key / Support Card
             Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = CharcoalCard,
+                shape = RoundedCornerShape(18.dp),
+                color = RegaliaCard,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, CharcoalBorder, RoundedCornerShape(16.dp))
-                    .clip(RoundedCornerShape(16.dp))
+                    .border(1.dp, RegaliaPurpleBorder, RoundedCornerShape(18.dp))
+                    .clip(RoundedCornerShape(18.dp))
                     .clickable(onClick = ::openTelegramBot)
                     .testTag("telegram_bot_link")
             ) {
@@ -520,41 +711,43 @@ fun DarkActivationScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(40.dp)
                                 .clip(CircleShape)
-                                .background(EmeraldPrimary.copy(alpha = 0.16f)),
+                                .background(
+                                    Brush.linearGradient(listOf(RegaliaViolet.copy(alpha = 0.4f), RegaliaPurplePrimary.copy(alpha = 0.25f)))
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Send,
                                 contentDescription = null,
-                                tint = EmeraldPrimary,
+                                tint = RegaliaLavender,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
                         Column {
                             Text(
-                                text = "Get Keys on Telegram",
+                                text = "Get Key / Support",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = RegaliaTextPrimary
                             )
                             Text(
                                 text = TELEGRAM_BOT_USERNAME,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = EmeraldPrimary,
+                                color = RegaliaPurplePrimary,
                                 modifier = Modifier.testTag("telegram_bot_username")
                             )
                             Text(
                                 text = TELEGRAM_BOT_URL,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = RegaliaTextSecondary
                             )
                         }
                     }
                     Icon(
                         imageVector = Icons.Default.OpenInNew,
-                        contentDescription = "Open Telegram bot link",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        contentDescription = "Open support link",
+                        tint = RegaliaLavender,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -564,9 +757,39 @@ fun DarkActivationScreen(
                 Text(
                     text = linkFeedback!!,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.secondary
+                    color = RegaliaLavender
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun NetworkStatusBadge(isOnline: Boolean) {
+    val badgeTint = if (isOnline) RegaliaSuccess else MaterialTheme.colorScheme.error
+    Surface(
+        shape = CircleShape,
+        color = RegaliaCard,
+        modifier = Modifier
+            .border(1.dp, badgeTint.copy(alpha = 0.45f), CircleShape)
+            .testTag("network_status_indicator")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = if (isOnline) Icons.Default.Wifi else Icons.Default.WifiOff,
+                contentDescription = null,
+                tint = badgeTint,
+                modifier = Modifier.size(15.dp)
+            )
+            Text(
+                text = if (isOnline) "Connected • Server verification active" else "Offline • Internet connection required",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (isOnline) RegaliaTextSecondary else MaterialTheme.colorScheme.error
+            )
         }
     }
 }

@@ -112,8 +112,8 @@ fun InteractiveChessboard(
     BoxWithConstraints(
         modifier = modifier
             .aspectRatio(1f)
-            .clip(RoundedCornerShape(10.dp))
-            .border(1.dp, Color(0x44FFFFFF), RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .border(1.dp, Color(0x55A855F7), RoundedCornerShape(12.dp))
             .testTag("chessboard_canvas")
     ) {
         val boardPxInt = constraints.maxWidth.coerceAtLeast(1)

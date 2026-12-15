@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Shadow Chess Assistant"
+rootProject.name = "REGALIA"
 
 include(":app")

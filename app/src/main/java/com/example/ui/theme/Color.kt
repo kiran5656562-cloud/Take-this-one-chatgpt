@@ -1,19 +1,50 @@
 package com.example.ui.theme
 
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
-val CharcoalDeep = Color(0xFF0C0F14)
-val CharcoalSurface = Color(0xFF141921)
-val CharcoalCard = Color(0xFF1B222D)
-val CharcoalElevated = Color(0xFF242D3B)
-val CharcoalBorder = Color(0xFF2D3848)
+// REGALIA Premium Black & Electric Purple Design System
+val RegaliaBlack = Color(0xFF06050A)
+val RegaliaSurface = Color(0xFF0E0C15)
+val RegaliaCard = Color(0xFF151221)
+val RegaliaElevated = Color(0xFF1E192E)
+val RegaliaBorder = Color(0xFF33264D)
+val RegaliaPurpleBorder = Color(0x66A855F7)
 
-val EmeraldPrimary = Color(0xFF3FD68C)
-val EmeraldDark = Color(0xFF1F7A52)
-val EmeraldMuted = Color(0xFF2B4D3D)
+val RegaliaPurplePrimary = Color(0xFFA855F7)
+val RegaliaPurpleDeep = Color(0xFF6D28D9)
+val RegaliaPurpleContainer = Color(0xFF2B184A)
+val RegaliaViolet = Color(0xFF7C3AED)
+val RegaliaLavender = Color(0xFFC4B5FD)
 
-val IvoryText = Color(0xFFF2F5F8)
-val SlateTextSecondary = Color(0xFFA2AEBF)
-val GoldAccent = Color(0xFFE9C46A)
-val CoralError = Color(0xFFFF6B6B)
-val CoralContainer = Color(0xFF472025)
+val RegaliaTextPrimary = Color(0xFFF8F7FC)
+val RegaliaTextSecondary = Color(0xFFB3A5D0)
+
+val RegaliaSuccess = Color(0xFF34D399)
+val RegaliaWarning = Color(0xFFFBBF24)
+val RegaliaError = Color(0xFFFF6B8B)
+val RegaliaErrorContainer = Color(0xFF3B1524)
+
+// Backward-compatible semantic aliases pointing to REGALIA palette
+val CharcoalDeep = RegaliaBlack
+val CharcoalSurface = RegaliaSurface
+val CharcoalCard = RegaliaCard
+val CharcoalElevated = RegaliaElevated
+val CharcoalBorder = RegaliaBorder
+val EmeraldPrimary = RegaliaPurplePrimary
+val EmeraldDark = RegaliaPurpleDeep
+val EmeraldMuted = RegaliaPurpleContainer
+val IvoryText = RegaliaTextPrimary
+val SlateTextSecondary = RegaliaTextSecondary
+val GoldAccent = RegaliaLavender
+val CoralError = RegaliaError
+val CoralContainer = RegaliaErrorContainer
+
+val RegaliaBackgroundBrush = Brush.verticalGradient(
+    colors = listOf(RegaliaBlack, Color(0xFF0C0816), RegaliaBlack)
+)
+
+fun regaliaButtonGradient(accent: Color = RegaliaPurplePrimary): Brush =
+    Brush.horizontalGradient(
+        colors = listOf(RegaliaViolet, accent)
+    )

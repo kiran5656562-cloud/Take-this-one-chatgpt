@@ -2,24 +2,51 @@ package com.example.licensing
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.SystemClock
 import android.provider.Settings
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.IOException
+import java.net.ConnectException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.UnknownHostException
+import java.security.KeyStore
 import java.security.MessageDigest
 import java.text.DateFormat
 import java.util.Date
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 const val DEFAULT_LICENSE_BASE_URL = "https://shadow-chess-license.shadowchesskeys.workers.dev"
 const val TELEGRAM_BOT_USERNAME = "@ShadowChessKeyBot"
 const val TELEGRAM_BOT_URL = "https://t.me/ShadowChessKeyBot"
+
+object RegaliaLicenseMessages {
+    const val INVALID_KEY = "Invalid activation key. Please check and try again."
+    const val EXPIRED_KEY = "Your activation key has expired. Please enter a new key."
+    const val REVOKED_KEY = "This activation key has been revoked."
+    const val NO_INTERNET = "Internet connection required to verify your key."
+    const val SERVER_UNAVAILABLE = "Verification server is temporarily unavailable. Please try again."
+    const val DEVICE_LIMIT_REACHED = "This key is already activated on another device."
+    const val ACTIVATION_SUCCESS = "Activation successful. Welcome to REGALIA."
+}
 
 sealed interface DeviceIdentityResult {
     data class Available(val hashedDeviceId: String) : DeviceIdentityResult
@@ -58,6 +85,143 @@ fun sha256Hex(input: String): String {
     return sb.toString()
 }
 
+interface SecretCipher {
+    fun encrypt(plaintext: String): String?
+    fun decrypt(ciphertext: String): String?
+}
+
+/**
+ * Encrypts saved activation keys using an AES-256-GCM key protected by the Android Keystore.
+ */
+class AndroidKeystoreSecretCipher(
+    private val keyAlias: String = KEY_ALIAS
+) : SecretCipher {
+
+    override fun encrypt(plaintext: String): String? = runCatching {
+        val secretKey = getOrCreateSecretKey()
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey)
+        val iv = cipher.iv
+        val encrypted = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
+        val packed = ByteArray(1 + iv.size + encrypted.size)
+        packed[0] = iv.size.toByte()
+        System.arraycopy(iv, 0, packed, 1, iv.size)
+        System.arraycopy(encrypted, 0, packed, 1 + iv.size, encrypted.size)
+        PREFIX_V1 + Base64.encodeToString(packed, Base64.NO_WRAP)
+    }.getOrNull()
+
+    override fun decrypt(ciphertext: String): String? = runCatching {
+        if (!ciphertext.startsWith(PREFIX_V1)) return null
+        val packed = Base64.decode(ciphertext.removePrefix(PREFIX_V1), Base64.NO_WRAP)
+        if (packed.size < 2) return null
+        val ivLen = packed[0].toInt() and 0xFF
+        if (ivLen <= 0 || packed.size <= 1 + ivLen) return null
+        val iv = packed.copyOfRange(1, 1 + ivLen)
+        val encrypted = packed.copyOfRange(1 + ivLen, packed.size)
+        val secretKey = getExistingSecretKey() ?: return null
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_BITS, iv))
+        String(cipher.doFinal(encrypted), Charsets.UTF_8)
+    }.getOrNull()
+
+    private fun getExistingSecretKey(): SecretKey? {
+        val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+        return (ks.getKey(keyAlias, null) as? SecretKey)
+    }
+
+    private fun getOrCreateSecretKey(): SecretKey {
+        getExistingSecretKey()?.let { return it }
+        val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
+        val spec = KeyGenParameterSpec.Builder(
+            keyAlias,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .setRandomizedEncryptionRequired(true)
+            .build()
+        keyGenerator.init(spec)
+        return keyGenerator.generateKey()
+    }
+
+    companion object {
+        private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
+        private const val KEY_ALIAS = "regalia_license_aes_v1"
+        private const val TRANSFORMATION = "AES/GCM/NoPadding"
+        private const val GCM_TAG_BITS = 128
+        private const val PREFIX_V1 = "v1:"
+    }
+}
+
+interface NetworkAvailabilityProvider {
+    val isOnlineFlow: StateFlow<Boolean>
+    fun isOnline(): Boolean
+    fun release() {}
+}
+
+class AndroidNetworkMonitor(context: Context) : NetworkAvailabilityProvider {
+    private val connectivityManager =
+        context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+
+    private val _isOnlineFlow = MutableStateFlow(computeOnline())
+    override val isOnlineFlow: StateFlow<Boolean> = _isOnlineFlow.asStateFlow()
+
+    private var callbackRegistered = false
+    private val callback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            _isOnlineFlow.value = computeOnline()
+        }
+
+        override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+            _isOnlineFlow.value = computeOnline()
+        }
+
+        override fun onLost(network: Network) {
+            _isOnlineFlow.value = computeOnline()
+        }
+
+        override fun onUnavailable() {
+            _isOnlineFlow.value = computeOnline()
+        }
+    }
+
+    init {
+        val cm = connectivityManager
+        if (cm != null) {
+            runCatching {
+                val req = NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .build()
+                cm.registerNetworkCallback(req, callback)
+                callbackRegistered = true
+            }
+        }
+    }
+
+    override fun isOnline(): Boolean {
+        val online = computeOnline()
+        _isOnlineFlow.value = online
+        return online
+    }
+
+    private fun computeOnline(): Boolean {
+        val cm = connectivityManager ?: return false
+        val active = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(active) ?: return false
+        val hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        val isValidated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        return hasInternet && isValidated
+    }
+
+    override fun release() {
+        if (callbackRegistered) {
+            runCatching { connectivityManager?.unregisterNetworkCallback(callback) }
+            callbackRegistered = false
+        }
+    }
+}
+
 data class CachedLicenseRecord(
     val key: String,
     val deviceHash: String?,
@@ -74,15 +238,38 @@ interface LicenseStorage {
     fun readLastExpiredAt(): Long?
 }
 
-class SharedPreferencesLicenseStorage(context: Context) : LicenseStorage {
+class SharedPreferencesLicenseStorage(
+    context: Context,
+    private val cipher: SecretCipher = AndroidKeystoreSecretCipher()
+) : LicenseStorage {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     override fun readActive(): CachedLicenseRecord? {
-        val key = prefs.getString(KEY_LICENSE, null)?.takeIf { it.isNotBlank() } ?: return null
+        val encryptedKey = prefs.getString(KEY_LICENSE_ENC, null)?.takeIf { it.isNotBlank() }
+        val resolvedKey = if (encryptedKey != null) {
+            cipher.decrypt(encryptedKey)?.takeIf { it.isNotBlank() }
+        } else {
+            // Migrate legacy plaintext key seamlessly into Keystore-encrypted storage
+            val legacyPlain = prefs.getString(LEGACY_KEY_LICENSE_PLAIN, null)?.takeIf { it.isNotBlank() }
+            if (legacyPlain != null) {
+                val encrypted = cipher.encrypt(legacyPlain)
+                if (encrypted != null) {
+                    prefs.edit()
+                        .putString(KEY_LICENSE_ENC, encrypted)
+                        .remove(LEGACY_KEY_LICENSE_PLAIN)
+                        .apply()
+                }
+                legacyPlain
+            } else {
+                null
+            }
+        }
+
+        if (resolvedKey == null) return null
         val expiresAt = prefs.getLong(KEY_EXPIRES_AT, 0L)
         if (expiresAt <= 0L) return null
         return CachedLicenseRecord(
-            key = key,
+            key = resolvedKey,
             deviceHash = prefs.getString(KEY_DEVICE_HASH, null)?.takeIf { it.isNotBlank() },
             expiresAtSec = expiresAt,
             serverNowAtVerifySec = prefs.getLong(KEY_SERVER_NOW, 0L),
@@ -92,22 +279,25 @@ class SharedPreferencesLicenseStorage(context: Context) : LicenseStorage {
     }
 
     override fun writeActive(record: CachedLicenseRecord) {
+        val encryptedKey = cipher.encrypt(record.key) ?: return
         prefs.edit()
             .remove(LEGACY_KEY_UUID_DEVICE_ID)
+            .remove(LEGACY_KEY_LICENSE_PLAIN)
             .remove(KEY_LAST_EXPIRED_AT)
-            .putString(KEY_LICENSE, record.key)
+            .putString(KEY_LICENSE_ENC, encryptedKey)
             .putString(KEY_DEVICE_HASH, record.deviceHash)
             .putLong(KEY_EXPIRES_AT, record.expiresAtSec)
             .putLong(KEY_SERVER_NOW, record.serverNowAtVerifySec)
             .putLong(KEY_VERIFIED_WALL, record.lastVerifiedWallSec)
             .putLong(KEY_VERIFIED_ELAPSED, record.lastVerifiedElapsedMs)
-            .apply()
+            .commit()
     }
 
     override fun clearActive(expiredAtSec: Long?) {
         val editor = prefs.edit()
             .remove(LEGACY_KEY_UUID_DEVICE_ID)
-            .remove(KEY_LICENSE)
+            .remove(LEGACY_KEY_LICENSE_PLAIN)
+            .remove(KEY_LICENSE_ENC)
             .remove(KEY_DEVICE_HASH)
             .remove(KEY_EXPIRES_AT)
             .remove(KEY_SERVER_NOW)
@@ -116,7 +306,7 @@ class SharedPreferencesLicenseStorage(context: Context) : LicenseStorage {
         if (expiredAtSec != null && expiredAtSec > 0L) {
             editor.putLong(KEY_LAST_EXPIRED_AT, expiredAtSec)
         }
-        editor.apply()
+        editor.commit()
     }
 
     override fun readLastExpiredAt(): Long? {
@@ -127,7 +317,8 @@ class SharedPreferencesLicenseStorage(context: Context) : LicenseStorage {
     companion object {
         private const val PREFS_NAME = "shadow_chess_license"
         private const val LEGACY_KEY_UUID_DEVICE_ID = "device_id"
-        private const val KEY_LICENSE = "key"
+        private const val LEGACY_KEY_LICENSE_PLAIN = "key"
+        private const val KEY_LICENSE_ENC = "key_enc"
         private const val KEY_DEVICE_HASH = "device_hash"
         private const val KEY_EXPIRES_AT = "expires_at"
         private const val KEY_SERVER_NOW = "server_now_at_verify"
@@ -160,7 +351,10 @@ sealed interface LicenseApiResponse {
         val expiredAtSec: Long? = null
     ) : LicenseApiResponse
 
-    data class Outage(val message: String) : LicenseApiResponse
+    data class Outage(
+        val message: String,
+        val isNoInternet: Boolean = false
+    ) : LicenseApiResponse
 }
 
 interface LicenseApiClient {
@@ -216,24 +410,31 @@ class HttpLicenseApiClient(
 
                 if (status >= 500) {
                     return@withContext LicenseApiResponse.Outage(
-                        "License server is temporarily unavailable (HTTP $status)."
+                        message = RegaliaLicenseMessages.SERVER_UNAVAILABLE,
+                        isNoInternet = false
                     )
                 }
 
                 val json = runCatching { JSONObject(rawBody) }.getOrNull()
-                    ?: return@withContext LicenseApiResponse.Outage("Unexpected response from license server.")
+                    ?: return@withContext LicenseApiResponse.Outage(
+                        message = RegaliaLicenseMessages.SERVER_UNAVAILABLE,
+                        isNoInternet = false
+                    )
 
                 if (status in 200..299 && json.optBoolean("ok", false)) {
                     val expiresAt = json.optLong("expiresAt", 0L)
                     val serverTime = json.optLong("serverTime", System.currentTimeMillis() / 1000L)
                     val activatedAt = json.optLong("activatedAt", 0L).takeIf { it > 0L }
                     if (expiresAt <= 0L) {
-                        return@withContext LicenseApiResponse.Outage("Missing expiry timestamp from server.")
+                        return@withContext LicenseApiResponse.Outage(
+                            message = RegaliaLicenseMessages.SERVER_UNAVAILABLE,
+                            isNoInternet = false
+                        )
                     }
                     if (expiresAt <= serverTime) {
                         return@withContext LicenseApiResponse.Rejected(
                             code = "EXPIRED",
-                            message = "This activation key has expired.",
+                            message = RegaliaLicenseMessages.EXPIRED_KEY,
                             expiredAtSec = expiresAt
                         )
                     }
@@ -245,7 +446,7 @@ class HttpLicenseApiClient(
                 } else {
                     val code = json.optString("code", "REJECTED")
                     val errorMsg = json.optString("error").ifBlank {
-                        "Activation rejected. Verify your key and device status."
+                        RegaliaLicenseMessages.INVALID_KEY
                     }
                     val expiredAt = json.optLong("expiresAt", 0L).takeIf { it > 0L }
                     LicenseApiResponse.Rejected(
@@ -254,10 +455,31 @@ class HttpLicenseApiClient(
                         expiredAtSec = expiredAt
                     )
                 }
+            } catch (_: UnknownHostException) {
+                LicenseApiResponse.Outage(
+                    message = RegaliaLicenseMessages.NO_INTERNET,
+                    isNoInternet = true
+                )
+            } catch (_: ConnectException) {
+                LicenseApiResponse.Outage(
+                    message = RegaliaLicenseMessages.NO_INTERNET,
+                    isNoInternet = true
+                )
+            } catch (_: SocketTimeoutException) {
+                LicenseApiResponse.Outage(
+                    message = RegaliaLicenseMessages.SERVER_UNAVAILABLE,
+                    isNoInternet = false
+                )
             } catch (_: IOException) {
-                LicenseApiResponse.Outage("Network unavailable. Check your internet connection.")
-            } catch (t: Throwable) {
-                LicenseApiResponse.Outage(t.message ?: "Network verification error.")
+                LicenseApiResponse.Outage(
+                    message = RegaliaLicenseMessages.SERVER_UNAVAILABLE,
+                    isNoInternet = false
+                )
+            } catch (_: Throwable) {
+                LicenseApiResponse.Outage(
+                    message = RegaliaLicenseMessages.SERVER_UNAVAILABLE,
+                    isNoInternet = false
+                )
             } finally {
                 connection?.disconnect()
             }
@@ -265,19 +487,19 @@ class HttpLicenseApiClient(
 }
 
 sealed interface LicenseGateState {
-    data class Checking(val message: String = "Verifying license...") : LicenseGateState
+    data class Checking(val message: String = "Verifying your REGALIA license...") : LicenseGateState
 
     data class Locked(
         val errorMessage: String? = null,
         val expiryInfo: String? = null,
         val canRetryVerify: Boolean = false,
-        val isSubmitting: Boolean = false
+        val isSubmitting: Boolean = false,
+        val hasSavedKey: Boolean = false
     ) : LicenseGateState
 
     data class Activated(
         val expiresAtSec: Long,
         val lastVerifiedWallSec: Long,
-        val offlineWarning: String? = null,
         val justActivatedMessage: String? = null
     ) : LicenseGateState
 }
@@ -286,175 +508,221 @@ class LicenseManager(
     private val storage: LicenseStorage,
     private val apiClient: LicenseApiClient,
     private val deviceIdentityProvider: DeviceIdentityProvider,
+    private val networkAvailabilityProvider: NetworkAvailabilityProvider,
     private val clock: LicenseClock = SystemLicenseClock
 ) {
     private val _state = MutableStateFlow<LicenseGateState>(LicenseGateState.Checking())
     val state: StateFlow<LicenseGateState> = _state.asStateFlow()
 
-    suspend fun verifyOnStartupOrResume(forceNetwork: Boolean = true) {
-        val cached = storage.readActive()
-        if (cached == null) {
-            val expiredNote = storage.readLastExpiredAt()?.let { formatExpiredNote(it) }
-            _state.value = LicenseGateState.Locked(
-                errorMessage = null,
-                expiryInfo = expiredNote,
-                canRetryVerify = false
-            )
-            return
-        }
+    val isOnlineFlow: StateFlow<Boolean> = networkAvailabilityProvider.isOnlineFlow
 
-        val currentState = _state.value
-        if (!forceNetwork && currentState is LicenseGateState.Activated) {
-            val sinceLastVerify = clock.wallTimeSeconds() - cached.lastVerifiedWallSec
-            if (sinceLastVerify in 0 until MIN_RESUME_REVERIFY_SECONDS &&
-                evaluateOfflineGrace(cached) is GraceEvaluation.WithinGrace
-            ) {
+    private val verifyMutex = Mutex()
+
+    /**
+     * In-memory authorization check backed strictly by live server confirmation.
+     * Cached timestamps or offline checks never grant access.
+     */
+    fun isAuthorized(): Boolean = _state.value is LicenseGateState.Activated
+
+    /**
+     * Mandatory online verification executed on app startup and every foreground return.
+     * Never grants offline access or bypasses server confirmation.
+     */
+    suspend fun verifyOnStartupOrResume(showCheckingWhenLocked: Boolean = true) {
+        verifyMutex.withLock {
+            val cached = storage.readActive()
+            if (cached == null) {
+                val expiredNote = storage.readLastExpiredAt()?.let { formatExpiredNote(it) }
+                _state.value = LicenseGateState.Locked(
+                    errorMessage = null,
+                    expiryInfo = expiredNote,
+                    canRetryVerify = false,
+                    hasSavedKey = false
+                )
                 return
             }
-        }
 
-        val identity = deviceIdentityProvider.getDeviceIdentity()
-        if (identity is DeviceIdentityResult.Unavailable) {
-            _state.value = LicenseGateState.Locked(
-                errorMessage = identity.reason,
-                expiryInfo = formatExpiryNote(cached.expiresAtSec, clock.wallTimeSeconds()),
-                canRetryVerify = false
-            )
-            return
-        }
-        val deviceHash = (identity as DeviceIdentityResult.Available).hashedDeviceId
-
-        if (cached.deviceHash != null && cached.deviceHash != deviceHash) {
-            storage.clearActive()
-            _state.value = LicenseGateState.Locked(
-                errorMessage = "Device identity changed for this profile. Activate a key for this device.",
-                expiryInfo = null
-            )
-            return
-        }
-
-        when (val resp = apiClient.verify(cached.key, deviceHash)) {
-            is LicenseApiResponse.Success -> {
-                val nowWall = clock.wallTimeSeconds()
-                val updated = CachedLicenseRecord(
-                    key = cached.key,
-                    deviceHash = deviceHash,
-                    expiresAtSec = resp.expiresAtSec,
-                    serverNowAtVerifySec = resp.serverTimeSec,
-                    lastVerifiedWallSec = nowWall,
-                    lastVerifiedElapsedMs = clock.elapsedRealtimeMillis()
-                )
-                storage.writeActive(updated)
-                _state.value = LicenseGateState.Activated(
-                    expiresAtSec = resp.expiresAtSec,
-                    lastVerifiedWallSec = nowWall
-                )
+            if (showCheckingWhenLocked && _state.value !is LicenseGateState.Activated) {
+                _state.value = LicenseGateState.Checking("Verifying saved license with server...")
             }
 
-            is LicenseApiResponse.Rejected -> {
-                val expiredStamp = resp.expiredAtSec ?: if (resp.code == "EXPIRED") cached.expiresAtSec else null
-                storage.clearActive(expiredAtSec = expiredStamp)
+            if (!networkAvailabilityProvider.isOnline()) {
                 _state.value = LicenseGateState.Locked(
-                    errorMessage = resp.message,
-                    expiryInfo = expiredStamp?.let { formatExpiredNote(it) },
-                    canRetryVerify = false
+                    errorMessage = RegaliaLicenseMessages.NO_INTERNET,
+                    expiryInfo = formatExpiryNote(cached.expiresAtSec, clock.wallTimeSeconds()),
+                    canRetryVerify = true,
+                    hasSavedKey = true
                 )
+                return
             }
 
-            is LicenseApiResponse.Outage -> {
-                when (val grace = evaluateOfflineGrace(cached)) {
-                    is GraceEvaluation.WithinGrace -> {
-                        _state.value = LicenseGateState.Activated(
-                            expiresAtSec = cached.expiresAtSec,
-                            lastVerifiedWallSec = cached.lastVerifiedWallSec,
-                            offlineWarning = "Offline grace active • will re-verify when connected"
-                        )
-                    }
+            val identity = deviceIdentityProvider.getDeviceIdentity()
+            if (identity is DeviceIdentityResult.Unavailable) {
+                _state.value = LicenseGateState.Locked(
+                    errorMessage = identity.reason,
+                    expiryInfo = formatExpiryNote(cached.expiresAtSec, clock.wallTimeSeconds()),
+                    canRetryVerify = false,
+                    hasSavedKey = true
+                )
+                return
+            }
+            val deviceHash = (identity as DeviceIdentityResult.Available).hashedDeviceId
 
-                    is GraceEvaluation.Expired -> {
-                        storage.clearActive(expiredAtSec = cached.expiresAtSec)
-                        _state.value = LicenseGateState.Locked(
-                            errorMessage = grace.reason,
-                            expiryInfo = formatExpiredNote(cached.expiresAtSec),
-                            canRetryVerify = false
-                        )
-                    }
+            if (cached.deviceHash != null && cached.deviceHash != deviceHash) {
+                storage.clearActive()
+                _state.value = LicenseGateState.Locked(
+                    errorMessage = RegaliaLicenseMessages.DEVICE_LIMIT_REACHED,
+                    expiryInfo = null,
+                    canRetryVerify = false,
+                    hasSavedKey = false
+                )
+                return
+            }
 
-                    is GraceEvaluation.GraceExhausted -> {
-                        _state.value = LicenseGateState.Locked(
-                            errorMessage = grace.reason,
-                            expiryInfo = formatExpiryNote(cached.expiresAtSec, clock.wallTimeSeconds()),
-                            canRetryVerify = true
-                        )
+            when (val resp = apiClient.verify(cached.key, deviceHash)) {
+                is LicenseApiResponse.Success -> {
+                    val nowWall = clock.wallTimeSeconds()
+                    val updated = CachedLicenseRecord(
+                        key = cached.key,
+                        deviceHash = deviceHash,
+                        expiresAtSec = resp.expiresAtSec,
+                        serverNowAtVerifySec = resp.serverTimeSec,
+                        lastVerifiedWallSec = nowWall,
+                        lastVerifiedElapsedMs = clock.elapsedRealtimeMillis()
+                    )
+                    storage.writeActive(updated)
+                    val previousWelcome = (_state.value as? LicenseGateState.Activated)?.justActivatedMessage
+                    _state.value = LicenseGateState.Activated(
+                        expiresAtSec = resp.expiresAtSec,
+                        lastVerifiedWallSec = nowWall,
+                        justActivatedMessage = previousWelcome
+                    )
+                }
+
+                is LicenseApiResponse.Rejected -> {
+                    val expiredStamp = resp.expiredAtSec ?: if (resp.code == "EXPIRED") cached.expiresAtSec else null
+                    storage.clearActive(expiredAtSec = expiredStamp)
+                    _state.value = LicenseGateState.Locked(
+                        errorMessage = mapRejectionMessage(resp.code, resp.message),
+                        expiryInfo = expiredStamp?.let { formatExpiredNote(it) },
+                        canRetryVerify = false,
+                        hasSavedKey = false
+                    )
+                }
+
+                is LicenseApiResponse.Outage -> {
+                    val msg = if (resp.isNoInternet || !networkAvailabilityProvider.isOnline()) {
+                        RegaliaLicenseMessages.NO_INTERNET
+                    } else {
+                        RegaliaLicenseMessages.SERVER_UNAVAILABLE
                     }
+                    _state.value = LicenseGateState.Locked(
+                        errorMessage = msg,
+                        expiryInfo = formatExpiryNote(cached.expiresAtSec, clock.wallTimeSeconds()),
+                        canRetryVerify = true,
+                        hasSavedKey = true
+                    )
                 }
             }
         }
     }
 
     suspend fun activateKey(rawKey: String) {
-        val cleanKey = rawKey.trim().uppercase()
-        if (cleanKey.isBlank()) {
-            _state.value = LicenseGateState.Locked(
-                errorMessage = "Please enter your activation key from $TELEGRAM_BOT_USERNAME."
-            )
-            return
-        }
-
-        val prevExpiryInfo = (_state.value as? LicenseGateState.Locked)?.expiryInfo
-        _state.value = LicenseGateState.Locked(
-            errorMessage = null,
-            expiryInfo = prevExpiryInfo,
-            isSubmitting = true
-        )
-
-        val identity = deviceIdentityProvider.getDeviceIdentity()
-        if (identity is DeviceIdentityResult.Unavailable) {
-            _state.value = LicenseGateState.Locked(
-                errorMessage = identity.reason,
-                expiryInfo = prevExpiryInfo,
-                isSubmitting = false
-            )
-            return
-        }
-        val deviceHash = (identity as DeviceIdentityResult.Available).hashedDeviceId
-
-        when (val resp = apiClient.activate(cleanKey, deviceHash)) {
-            is LicenseApiResponse.Success -> {
-                val nowWall = clock.wallTimeSeconds()
-                val record = CachedLicenseRecord(
-                    key = cleanKey,
-                    deviceHash = deviceHash,
-                    expiresAtSec = resp.expiresAtSec,
-                    serverNowAtVerifySec = resp.serverTimeSec,
-                    lastVerifiedWallSec = nowWall,
-                    lastVerifiedElapsedMs = clock.elapsedRealtimeMillis()
+        verifyMutex.withLock {
+            val cleanKey = rawKey.trim().uppercase()
+            if (cleanKey.isBlank()) {
+                _state.value = LicenseGateState.Locked(
+                    errorMessage = RegaliaLicenseMessages.INVALID_KEY,
+                    expiryInfo = (_state.value as? LicenseGateState.Locked)?.expiryInfo,
+                    canRetryVerify = storage.readActive() != null,
+                    hasSavedKey = storage.readActive() != null
                 )
-                storage.writeActive(record)
-                _state.value = LicenseGateState.Activated(
-                    expiresAtSec = resp.expiresAtSec,
-                    lastVerifiedWallSec = nowWall,
-                    justActivatedMessage = "Activated! ${formatExpiryNote(resp.expiresAtSec, resp.serverTimeSec)}"
-                )
+                return
             }
 
-            is LicenseApiResponse.Rejected -> {
-                if (resp.code == "EXPIRED" || resp.code == "REVOKED" || resp.code == "DEVICE_MISMATCH") {
-                    storage.clearActive(expiredAtSec = resp.expiredAtSec)
-                }
-                _state.value = LicenseGateState.Locked(
-                    errorMessage = resp.message,
-                    expiryInfo = resp.expiredAtSec?.let { formatExpiredNote(it) } ?: prevExpiryInfo,
-                    isSubmitting = false
-                )
-            }
+            val prevLocked = _state.value as? LicenseGateState.Locked
+            val prevExpiryInfo = prevLocked?.expiryInfo
+            val hasSaved = storage.readActive() != null
 
-            is LicenseApiResponse.Outage -> {
+            if (!networkAvailabilityProvider.isOnline()) {
                 _state.value = LicenseGateState.Locked(
-                    errorMessage = resp.message,
+                    errorMessage = RegaliaLicenseMessages.NO_INTERNET,
                     expiryInfo = prevExpiryInfo,
-                    isSubmitting = false
+                    canRetryVerify = hasSaved,
+                    isSubmitting = false,
+                    hasSavedKey = hasSaved
                 )
+                return
+            }
+
+            _state.value = LicenseGateState.Locked(
+                errorMessage = null,
+                expiryInfo = prevExpiryInfo,
+                canRetryVerify = false,
+                isSubmitting = true,
+                hasSavedKey = hasSaved
+            )
+
+            val identity = deviceIdentityProvider.getDeviceIdentity()
+            if (identity is DeviceIdentityResult.Unavailable) {
+                _state.value = LicenseGateState.Locked(
+                    errorMessage = identity.reason,
+                    expiryInfo = prevExpiryInfo,
+                    canRetryVerify = hasSaved,
+                    isSubmitting = false,
+                    hasSavedKey = hasSaved
+                )
+                return
+            }
+            val deviceHash = (identity as DeviceIdentityResult.Available).hashedDeviceId
+
+            when (val resp = apiClient.activate(cleanKey, deviceHash)) {
+                is LicenseApiResponse.Success -> {
+                    val nowWall = clock.wallTimeSeconds()
+                    val record = CachedLicenseRecord(
+                        key = cleanKey,
+                        deviceHash = deviceHash,
+                        expiresAtSec = resp.expiresAtSec,
+                        serverNowAtVerifySec = resp.serverTimeSec,
+                        lastVerifiedWallSec = nowWall,
+                        lastVerifiedElapsedMs = clock.elapsedRealtimeMillis()
+                    )
+                    storage.writeActive(record)
+                    _state.value = LicenseGateState.Activated(
+                        expiresAtSec = resp.expiresAtSec,
+                        lastVerifiedWallSec = nowWall,
+                        justActivatedMessage = RegaliaLicenseMessages.ACTIVATION_SUCCESS
+                    )
+                }
+
+                is LicenseApiResponse.Rejected -> {
+                    val mappedMessage = mapRejectionMessage(resp.code, resp.message)
+                    if (resp.code == "EXPIRED" || resp.code == "REVOKED" || resp.code == "DEVICE_MISMATCH") {
+                        storage.clearActive(expiredAtSec = resp.expiredAtSec)
+                    }
+                    _state.value = LicenseGateState.Locked(
+                        errorMessage = mappedMessage,
+                        expiryInfo = resp.expiredAtSec?.let { formatExpiredNote(it) } ?: prevExpiryInfo,
+                        canRetryVerify = false,
+                        isSubmitting = false,
+                        hasSavedKey = storage.readActive() != null
+                    )
+                }
+
+                is LicenseApiResponse.Outage -> {
+                    val msg = if (resp.isNoInternet || !networkAvailabilityProvider.isOnline()) {
+                        RegaliaLicenseMessages.NO_INTERNET
+                    } else {
+                        RegaliaLicenseMessages.SERVER_UNAVAILABLE
+                    }
+                    _state.value = LicenseGateState.Locked(
+                        errorMessage = msg,
+                        expiryInfo = prevExpiryInfo,
+                        canRetryVerify = hasSaved,
+                        isSubmitting = false,
+                        hasSavedKey = hasSaved
+                    )
+                }
             }
         }
     }
@@ -466,72 +734,20 @@ class LicenseManager(
         }
     }
 
-    fun isCurrentlyPermittedOffline(): Boolean {
-        val cached = storage.readActive() ?: return false
-        val identity = deviceIdentityProvider.getDeviceIdentity()
-        if (identity is DeviceIdentityResult.Unavailable) return false
-        val deviceHash = (identity as DeviceIdentityResult.Available).hashedDeviceId
-        if (cached.deviceHash != null && cached.deviceHash != deviceHash) return false
-        return evaluateOfflineGrace(cached) is GraceEvaluation.WithinGrace
+    fun release() {
+        networkAvailabilityProvider.release()
     }
 
-    private sealed interface GraceEvaluation {
-        data object WithinGrace : GraceEvaluation
-        data class Expired(val reason: String) : GraceEvaluation
-        data class GraceExhausted(val reason: String) : GraceEvaluation
-    }
-
-    private fun evaluateOfflineGrace(cached: CachedLicenseRecord): GraceEvaluation {
-        val nowWall = clock.wallTimeSeconds()
-        val nowElapsedMs = clock.elapsedRealtimeMillis()
-
-        if (nowWall >= cached.expiresAtSec) {
-            return GraceEvaluation.Expired("Your 24-hour activation key has expired.")
-        }
-
-        val wallDeltaSec = nowWall - cached.lastVerifiedWallSec
-        if (wallDeltaSec < -60L) {
-            return GraceEvaluation.GraceExhausted(
-                "System clock change detected. Reconnect to verify your license."
-            )
-        }
-
-        val serverRemainingAtVerify = (cached.expiresAtSec - cached.serverNowAtVerifySec).coerceAtLeast(0L)
-        val sameBoot = cached.lastVerifiedElapsedMs > 0L && nowElapsedMs >= cached.lastVerifiedElapsedMs
-
-        if (sameBoot && cached.serverNowAtVerifySec > 0L) {
-            val monotonicElapsedSec = (nowElapsedMs - cached.lastVerifiedElapsedMs) / 1000L
-            if (monotonicElapsedSec >= serverRemainingAtVerify) {
-                return GraceEvaluation.Expired("Your 24-hour activation key has expired.")
-            }
-            if (monotonicElapsedSec > OFFLINE_GRACE_SECONDS) {
-                return GraceEvaluation.GraceExhausted(
-                    "Temporary offline grace period ended. Connect to the internet to verify your key."
-                )
-            }
-        } else {
-            // Across device reboot or missing monotonic anchor, allow bounded post-verify grace only
-            if (wallDeltaSec > REBOOT_OFFLINE_GRACE_SECONDS) {
-                return GraceEvaluation.GraceExhausted(
-                    "Reconnect to verify your activation after restarting the device."
-                )
-            }
-        }
-
-        if (wallDeltaSec > OFFLINE_GRACE_SECONDS) {
-            return GraceEvaluation.GraceExhausted(
-                "Temporary offline grace period ended. Connect to the internet to verify your key."
-            )
-        }
-
-        return GraceEvaluation.WithinGrace
+    private fun mapRejectionMessage(code: String, serverMessage: String): String = when (code.uppercase()) {
+        "INVALID_KEY", "NOT_FOUND", "NOT_ACTIVATED" -> RegaliaLicenseMessages.INVALID_KEY
+        "EXPIRED" -> RegaliaLicenseMessages.EXPIRED_KEY
+        "REVOKED" -> RegaliaLicenseMessages.REVOKED_KEY
+        "DEVICE_MISMATCH", "DEVICE_LIMIT_REACHED" -> RegaliaLicenseMessages.DEVICE_LIMIT_REACHED
+        else -> serverMessage.ifBlank { RegaliaLicenseMessages.INVALID_KEY }
     }
 
     companion object {
-        const val OFFLINE_GRACE_SECONDS = 4L * 3600L
-        const val REBOOT_OFFLINE_GRACE_SECONDS = 1800L
-        const val PERIODIC_VERIFY_INTERVAL_MS = 15L * 60_000L
-        const val MIN_RESUME_REVERIFY_SECONDS = 5L * 60L
+        const val PERIODIC_VERIFY_INTERVAL_MS = 10L * 60_000L
 
         fun formatExpiryNote(expiresAtSec: Long, nowSec: Long): String {
             val formatted = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
@@ -553,7 +769,8 @@ class LicenseManager(
             return LicenseManager(
                 storage = SharedPreferencesLicenseStorage(appCtx),
                 apiClient = HttpLicenseApiClient(DEFAULT_LICENSE_BASE_URL),
-                deviceIdentityProvider = AndroidDeviceIdentityProvider(appCtx)
+                deviceIdentityProvider = AndroidDeviceIdentityProvider(appCtx),
+                networkAvailabilityProvider = AndroidNetworkMonitor(appCtx)
             )
         }
     }

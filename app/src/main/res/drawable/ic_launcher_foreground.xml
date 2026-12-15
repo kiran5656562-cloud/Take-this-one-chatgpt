@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_shadow_chess_logo_1796757528116"
+        android:drawable="@drawable/regalia_knight_logo_1797342601061"
         android:gravity="center" />
 </layer-list>

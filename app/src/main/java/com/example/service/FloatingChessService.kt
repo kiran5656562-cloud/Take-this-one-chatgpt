@@ -31,7 +31,7 @@ import com.example.ShadowChessApp
 import com.example.ShadowChessController
 import com.example.licensing.LicenseManager
 import com.example.ui.overlay.FloatingOverlayContent
-import com.example.ui.theme.ShadowChessTheme
+import com.example.ui.theme.RegaliaTheme
 import kotlin.math.roundToInt
 
 class FloatingChessService : Service() {
@@ -59,23 +59,37 @@ class FloatingChessService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_MINIMIZE -> {
+                if (!(application as ShadowChessApp).licenseManager.isAuthorized()) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 setMinimized(true)
-                return START_STICKY
+                return START_NOT_STICKY
             }
             ACTION_RESTORE -> {
+                if (!(application as ShadowChessApp).licenseManager.isAuthorized()) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 setMinimized(false)
-                return START_STICKY
+                return START_NOT_STICKY
             }
         }
 
-        if (!Settings.canDrawOverlays(this) || !LicenseManager.createDefault(this).isCurrentlyPermittedOffline()) {
+        val licenseManager = (application as ShadowChessApp).licenseManager
+        if (!Settings.canDrawOverlays(this) || !licenseManager.isAuthorized()) {
+            // Satisfy Android O+ startForegroundService contract if triggered via startForegroundService before stopping
+            runCatching {
+                startForegroundWithNotification()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            }
             stopSelf()
             return START_NOT_STICKY
         }
 
         startForegroundWithNotification()
         attachOverlayIfNeeded()
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -134,7 +148,7 @@ class FloatingChessService : Service() {
                 val density = resources.displayMetrics.density
                 val panelWidthDp = (panelWidthPxState / density).roundToInt().coerceAtLeast(220)
 
-                ShadowChessTheme(accentOverride = uiState.settings.boardTheme.accentColor) {
+                RegaliaTheme(accentOverride = uiState.settings.boardTheme.accentColor) {
                     FloatingOverlayContent(
                         uiState = uiState,
                         isMinimized = isMinimizedState,

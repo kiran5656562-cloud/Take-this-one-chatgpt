@@ -13,6 +13,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -24,16 +25,20 @@ import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.outlined.GridOn
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -51,8 +57,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.service.FloatingChessService
 import com.example.ui.screens.BoardScreen
 import com.example.ui.screens.HomeScreen
-import com.example.ui.theme.CharcoalSurface
-import com.example.ui.theme.ShadowChessTheme
+import com.example.ui.theme.RegaliaLavender
+import com.example.ui.theme.RegaliaPurpleBorder
+import com.example.ui.theme.RegaliaPurpleContainer
+import com.example.ui.theme.RegaliaPurplePrimary
+import com.example.ui.theme.RegaliaSurface
+import com.example.ui.theme.RegaliaTextPrimary
+import com.example.ui.theme.RegaliaTextSecondary
+import com.example.ui.theme.RegaliaTheme
 
 private enum class MainTab(val label: String) {
     HOME("Assistant"),
@@ -64,10 +76,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val controller = (application as ShadowChessApp).controller
+        val app = application as ShadowChessApp
+        val controller = app.controller
 
         setContent {
-            LicenseGate { expiryText ->
+            LicenseGate(licenseManagerOverride = app.licenseManager) { expiryText ->
                 ShadowChessRoot(
                     controller = controller,
                     licenseExpiryText = expiryText
@@ -89,6 +102,10 @@ fun ShadowChessRoot(
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
     var hasOverlayPermission by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var pendingStartAfterNotification by remember { mutableStateOf(false) }
+
+    LaunchedEffect(controller) {
+        controller.analyzeNow()
+    }
 
     val notificationLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -160,31 +177,51 @@ fun ShadowChessRoot(
     }
 
     val isExpandedScreen = LocalConfiguration.current.screenWidthDp >= 720
+    val accent = uiState.settings.boardTheme.accentColor
 
-    ShadowChessTheme(accentOverride = uiState.settings.boardTheme.accentColor) {
+    RegaliaTheme(accentOverride = accent) {
+        val navColors = NavigationBarItemDefaults.colors(
+            selectedIconColor = RegaliaLavender,
+            selectedTextColor = RegaliaTextPrimary,
+            indicatorColor = RegaliaPurpleContainer,
+            unselectedIconColor = RegaliaTextSecondary,
+            unselectedTextColor = RegaliaTextSecondary
+        )
+        val railColors = NavigationRailItemDefaults.colors(
+            selectedIconColor = RegaliaLavender,
+            selectedTextColor = RegaliaTextPrimary,
+            indicatorColor = RegaliaPurpleContainer,
+            unselectedIconColor = RegaliaTextSecondary,
+            unselectedTextColor = RegaliaTextSecondary
+        )
+
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
             containerColor = MaterialTheme.colorScheme.background,
             bottomBar = {
                 if (!isExpandedScreen) {
-                    NavigationBar(containerColor = CharcoalSurface) {
-                        MainTab.entries.forEach { tab ->
-                            val selected = selectedTab == tab
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { selectedTab = tab },
-                                icon = {
-                                    Icon(
-                                        imageVector = when (tab) {
-                                            MainTab.HOME -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
-                                            MainTab.BOARD -> if (selected) Icons.Filled.GridOn else Icons.Outlined.GridOn
-                                        },
-                                        contentDescription = tab.label
-                                    )
-                                },
-                                label = { Text(tab.label) },
-                                modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")
-                            )
+                    androidx.compose.foundation.layout.Column {
+                        HorizontalDivider(thickness = 0.8.dp, color = RegaliaPurpleBorder)
+                        NavigationBar(containerColor = RegaliaSurface) {
+                            MainTab.entries.forEach { tab ->
+                                val selected = selectedTab == tab
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { selectedTab = tab },
+                                    colors = navColors,
+                                    icon = {
+                                        Icon(
+                                            imageVector = when (tab) {
+                                                MainTab.HOME -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
+                                                MainTab.BOARD -> if (selected) Icons.Filled.GridOn else Icons.Outlined.GridOn
+                                            },
+                                            contentDescription = tab.label
+                                        )
+                                    },
+                                    label = { Text(tab.label) },
+                                    modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")
+                                )
+                            }
                         }
                     }
                 }
@@ -196,12 +233,13 @@ fun ShadowChessRoot(
                     .padding(innerPadding)
             ) {
                 if (isExpandedScreen) {
-                    NavigationRail(containerColor = CharcoalSurface) {
+                    NavigationRail(containerColor = RegaliaSurface) {
                         MainTab.entries.forEach { tab ->
                             val selected = selectedTab == tab
                             NavigationRailItem(
                                 selected = selected,
                                 onClick = { selectedTab = tab },
+                                colors = railColors,
                                 icon = {
                                     Icon(
                                         imageVector = when (tab) {
@@ -219,55 +257,57 @@ fun ShadowChessRoot(
                 }
 
                 Box(modifier = Modifier.weight(1f)) {
-                    when (selectedTab) {
-                        MainTab.HOME -> HomeScreen(
-                            uiState = uiState,
-                            hasOverlayPermission = hasOverlayPermission,
-                            licenseExpiryText = licenseExpiryText,
-                            onStartOrStopOverlay = ::startOrStopOverlay,
-                            onMinimizeOrRestoreOverlay = {
-                                val action = if (uiState.isOverlayMinimized) {
-                                    FloatingChessService.ACTION_RESTORE
-                                } else {
-                                    FloatingChessService.ACTION_MINIMIZE
-                                }
-                                context.startService(
-                                    Intent(context, FloatingChessService::class.java).setAction(action)
-                                )
-                            },
-                            onRequestOverlayPermission = ::requestOverlayPermissionFlow,
-                            onOpenPracticeBoard = { selectedTab = MainTab.BOARD },
-                            onSelectMyColor = controller::selectMyColor,
-                            onDepthChanged = controller::updateSearchDepth,
-                            onThemeSelected = controller::updateBoardTheme,
-                            onShowCoordinatesChanged = controller::updateShowCoordinates,
-                            onShowBestMoveArrowChanged = controller::updateShowBestMoveArrow,
-                            onToggleTop3Moves = controller::updateEnableTop3Moves,
-                            onToggleOpeningDetector = controller::updateEnableOpeningDetector,
-                            onToggleThreatDetection = controller::updateEnableThreatDetection,
-                            onToggleBlunderDetection = controller::updateEnableBlunderDetection,
-                            onSelectBlunderSensitivity = controller::updateBlunderSensitivity,
-                            onToggleMoveExplanations = controller::updateEnableMoveExplanations,
-                            onToggleCapturedAdvantagePanel = controller::updateEnableCapturedAdvantagePanel,
-                            onToggleAccuracyComparison = controller::updateEnableAccuracyComparison,
-                            onRetryEngine = controller::retryEngine,
-                            onAnalyzeNow = controller::analyzeNow
-                        )
+                    Crossfade(targetState = selectedTab, label = "regalia_tab_crossfade") { tab ->
+                        when (tab) {
+                            MainTab.HOME -> HomeScreen(
+                                uiState = uiState,
+                                hasOverlayPermission = hasOverlayPermission,
+                                licenseExpiryText = licenseExpiryText,
+                                onStartOrStopOverlay = ::startOrStopOverlay,
+                                onMinimizeOrRestoreOverlay = {
+                                    val action = if (uiState.isOverlayMinimized) {
+                                        FloatingChessService.ACTION_RESTORE
+                                    } else {
+                                        FloatingChessService.ACTION_MINIMIZE
+                                    }
+                                    context.startService(
+                                        Intent(context, FloatingChessService::class.java).setAction(action)
+                                    )
+                                },
+                                onRequestOverlayPermission = ::requestOverlayPermissionFlow,
+                                onOpenPracticeBoard = { selectedTab = MainTab.BOARD },
+                                onSelectMyColor = controller::selectMyColor,
+                                onDepthChanged = controller::updateSearchDepth,
+                                onThemeSelected = controller::updateBoardTheme,
+                                onShowCoordinatesChanged = controller::updateShowCoordinates,
+                                onShowBestMoveArrowChanged = controller::updateShowBestMoveArrow,
+                                onToggleTop3Moves = controller::updateEnableTop3Moves,
+                                onToggleOpeningDetector = controller::updateEnableOpeningDetector,
+                                onToggleThreatDetection = controller::updateEnableThreatDetection,
+                                onToggleBlunderDetection = controller::updateEnableBlunderDetection,
+                                onSelectBlunderSensitivity = controller::updateBlunderSensitivity,
+                                onToggleMoveExplanations = controller::updateEnableMoveExplanations,
+                                onToggleCapturedAdvantagePanel = controller::updateEnableCapturedAdvantagePanel,
+                                onToggleAccuracyComparison = controller::updateEnableAccuracyComparison,
+                                onRetryEngine = controller::retryEngine,
+                                onAnalyzeNow = controller::analyzeNow
+                            )
 
-                        MainTab.BOARD -> BoardScreen(
-                            uiState = uiState,
-                            canInteractSquare = controller::canInteractPieceAt,
-                            onSquareTap = controller::onSquareTapped,
-                            onPieceDrop = controller::onPieceDropped,
-                            onSelectPromotion = controller::selectPromotion,
-                            onCancelPromotion = controller::cancelPromotion,
-                            onSelectMyColor = controller::selectMyColor,
-                            onPlayBestMove = controller::playBestMove,
-                            onUndo = controller::undoMove,
-                            onReset = controller::resetBoard,
-                            onRetryEngine = controller::retryEngine,
-                            onLaunchOverlay = ::startOrStopOverlay
-                        )
+                            MainTab.BOARD -> BoardScreen(
+                                uiState = uiState,
+                                canInteractSquare = controller::canInteractPieceAt,
+                                onSquareTap = controller::onSquareTapped,
+                                onPieceDrop = controller::onPieceDropped,
+                                onSelectPromotion = controller::selectPromotion,
+                                onCancelPromotion = controller::cancelPromotion,
+                                onSelectMyColor = controller::selectMyColor,
+                                onPlayBestMove = controller::playBestMove,
+                                onUndo = controller::undoMove,
+                                onReset = controller::resetBoard,
+                                onRetryEngine = controller::retryEngine,
+                                onLaunchOverlay = ::startOrStopOverlay
+                            )
+                        }
                     }
                 }
             }

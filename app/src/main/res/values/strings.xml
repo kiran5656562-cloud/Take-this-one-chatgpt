@@ -1,13 +1,13 @@
 <resources>
-    <string name="app_name">Shadow Chess Assistant</string>
-    <string name="notification_channel_name">Floating Chess Board</string>
-    <string name="notification_channel_description">Keeps the floating Stockfish chessboard active over other apps.</string>
-    <string name="notification_title">Shadow Chess Assistant Active</string>
-    <string name="notification_text">Tap to open settings or use controls on the floating board.</string>
-    <string name="notification_action_open">Open App</string>
+    <string name="app_name">REGALIA</string>
+    <string name="notification_channel_name">REGALIA Floating Board</string>
+    <string name="notification_channel_description">Keeps the REGALIA floating chessboard active over other apps.</string>
+    <string name="notification_title">REGALIA Floating Board Active</string>
+    <string name="notification_text">Tap to open REGALIA or use controls directly on the floating board.</string>
+    <string name="notification_action_open">Open REGALIA</string>
     <string name="notification_action_stop">Stop</string>
-    <string name="cd_app_logo">Shadow Chess Assistant logo</string>
-    <string name="cd_hero_banner">Chessboard atmospheric dark banner</string>
+    <string name="cd_app_logo">REGALIA crowned knight logo</string>
+    <string name="cd_hero_banner">REGALIA dark purple chessboard banner</string>
     <string name="cd_undo_move">Undo last move</string>
     <string name="cd_reset_board">Reset game to starting position</string>
     <string name="cd_minimize_overlay">Minimize floating board</string>
