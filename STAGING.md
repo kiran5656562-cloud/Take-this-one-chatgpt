@@ -24,15 +24,20 @@ This branch and Cloudflare resources are isolated from production.
 - Staging-only `WEBHOOK_SECRET` and `KEY_ENCRYPTION_SECRET` were generated directly in Cloudflare. Their values were not displayed or copied from production.
 - Worker Logs and Traces are enabled; query-string redaction is enabled.
 - No Telegram bot tokens, administrator ID, URL-shortener token, or payment recipient credentials are configured.
+- The staging Worker is bound to the staging D1 database and has newly generated staging-only `WEBHOOK_SECRET` and `KEY_ENCRYPTION_SECRET` values.
 - No Telegram webhook was registered or changed.
 
-## Important source reconciliation
+## Staging features
 
-The GitHub `cloudflare-backend/src/index.js` differs materially from the currently deployed Worker source. The staging Worker currently runs the deployed-source snapshot, while the branch's source file remains unchanged pending a reviewed reconciliation. Do not use the existing repository migration `0001_initial.sql` against this staging database: it describes a different schema. The staging database already has the live application's table/index definitions without data.
+- Payment proof flow: customer uploads a receipt; the admin manually approves or rejects it; a key is issued only after approval.
+- Help section: customers can tap **Contact Support**, reply to the support prompt with a text description, and the issue is sent to the admin bot with the customer's name, username, and Telegram ID. The customer receives an acknowledgement stating a 2–3 week resolution window.
+- Support requests currently accept text descriptions only; image/document attachments are not part of this support form.
+
+Do not use the existing repository migration `0001_initial.sql` against this staging database: it describes a different schema. The staging database already has the live application's table/index definitions without data.
 
 ## Local configuration
 
-Use `wrangler.staging.toml` only after reconciling the staging source file. It points to the staging Worker and staging D1 database. Do not run the repository's current migrations against the staging database until a migration plan is reviewed.
+The branch's `cloudflare-backend/src/index.js` is the reconciled staging Worker source. `wrangler.staging.toml` points to the staging Worker and staging D1 database. Do not run the repository's current migrations against the staging database until a migration plan is reviewed.
 
 Required manual configuration before Telegram testing:
 1. Create dedicated customer and admin test bots with BotFather.
