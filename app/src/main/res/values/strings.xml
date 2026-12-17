@@ -1,13 +1,13 @@
 <resources>
-    <string name="app_name">REGALIA</string>
-    <string name="notification_channel_name">REGALIA Floating Board</string>
-    <string name="notification_channel_description">Keeps the REGALIA floating chessboard active over other apps.</string>
-    <string name="notification_title">REGALIA Floating Board Active</string>
-    <string name="notification_text">Tap to open REGALIA or use controls directly on the floating board.</string>
-    <string name="notification_action_open">Open REGALIA</string>
+    <string name="app_name">Vexron</string>
+    <string name="notification_channel_name">Vexron Floating Board</string>
+    <string name="notification_channel_description">Keeps the Vexron floating chessboard active over other apps.</string>
+    <string name="notification_title">Vexron Floating Board Active</string>
+    <string name="notification_text">Tap to open Vexron or use controls directly on the floating board.</string>
+    <string name="notification_action_open">Open Vexron</string>
     <string name="notification_action_stop">Stop</string>
-    <string name="cd_app_logo">REGALIA crowned knight logo</string>
-    <string name="cd_hero_banner">REGALIA dark purple chessboard banner</string>
+    <string name="cd_app_logo">Vexron obsidian knight logo</string>
+    <string name="cd_hero_banner">Vexron black and electric purple chessboard banner</string>
     <string name="cd_undo_move">Undo last move</string>
     <string name="cd_reset_board">Reset game to starting position</string>
     <string name="cd_minimize_overlay">Minimize floating board</string>

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Regalia" parent="android:Theme.DeviceDefault.NoActionBar">
-        <item name="android:windowBackground">@color/regalia_black</item>
-        <item name="android:statusBarColor">@color/regalia_black</item>
-        <item name="android:navigationBarColor">@color/regalia_black</item>
+    <style name="Theme.Vexron" parent="android:Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@color/vexron_black</item>
+        <item name="android:statusBarColor">@color/vexron_black</item>
+        <item name="android:navigationBarColor">@color/vexron_black</item>
     </style>
 </resources>

@@ -8,10 +8,10 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,15 +35,16 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Button
@@ -93,20 +94,19 @@ import com.example.licensing.TELEGRAM_BOT_URL
 import com.example.licensing.TELEGRAM_BOT_USERNAME
 import com.example.service.FloatingChessService
 import com.example.ui.theme.MonoFontFamily
-import com.example.ui.theme.RegaliaBackgroundBrush
-import com.example.ui.theme.RegaliaBlack
-import com.example.ui.theme.RegaliaBorder
-import com.example.ui.theme.RegaliaCard
-import com.example.ui.theme.RegaliaElevated
-import com.example.ui.theme.RegaliaLavender
-import com.example.ui.theme.RegaliaPurpleBorder
-import com.example.ui.theme.RegaliaPurplePrimary
-import com.example.ui.theme.RegaliaSuccess
-import com.example.ui.theme.RegaliaTextPrimary
-import com.example.ui.theme.RegaliaTextSecondary
-import com.example.ui.theme.RegaliaTheme
-import com.example.ui.theme.RegaliaViolet
-import com.example.ui.theme.regaliaButtonGradient
+import com.example.ui.theme.VexronBackgroundBrush
+import com.example.ui.theme.VexronBorder
+import com.example.ui.theme.VexronCard
+import com.example.ui.theme.VexronElevated
+import com.example.ui.theme.VexronLavender
+import com.example.ui.theme.VexronPurpleBorder
+import com.example.ui.theme.VexronPurplePrimary
+import com.example.ui.theme.VexronSuccess
+import com.example.ui.theme.VexronTextPrimary
+import com.example.ui.theme.VexronTextSecondary
+import com.example.ui.theme.VexronTheme
+import com.example.ui.theme.VexronViolet
+import com.example.ui.theme.vexronButtonGradient
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -130,7 +130,7 @@ fun LicenseGate(
         manager.verifyOnStartupOrResume(showCheckingWhenLocked = true)
     }
 
-    // Immediate offline enforcement: losing internet while unlocked revokes access and requests online verification
+    // Immediate offline enforcement: losing internet while unlocked revokes access and requires online check
     LaunchedEffect(manager, gateState is LicenseGateState.Activated, isOnline) {
         if (gateState is LicenseGateState.Activated && !isOnline) {
             manager.verifyOnStartupOrResume(showCheckingWhenLocked = false)
@@ -187,7 +187,7 @@ fun LicenseGate(
         BackHandler(enabled = true) { /* License activation required */ }
     }
 
-    RegaliaTheme {
+    VexronTheme {
         AnimatedContent(
             targetState = when (val state = gateState) {
                 is LicenseGateState.Activated -> if (state.justActivatedMessage != null) "welcome" else "unlocked"
@@ -195,7 +195,7 @@ fun LicenseGate(
                 is LicenseGateState.Locked -> "locked"
             },
             transitionSpec = { fadeIn() togetherWith fadeOut() },
-            label = "regalia_license_gate_transition"
+            label = "vexron_license_gate_transition"
         ) { phase ->
             when (phase) {
                 "unlocked" -> {
@@ -211,15 +211,15 @@ fun LicenseGate(
 
                 "splash" -> {
                     val checking = gateState as? LicenseGateState.Checking
-                    RegaliaSplashScreen(
-                        statusMessage = checking?.message ?: "Verifying your REGALIA license...",
+                    VexronSplashScreen(
+                        statusMessage = checking?.message ?: "Verifying your Vexron license...",
                         isOnline = isOnline
                     )
                 }
 
                 "welcome" -> {
                     val active = gateState as? LicenseGateState.Activated
-                    DarkActivationScreen(
+                    VexronActivationScreen(
                         isChecking = false,
                         isSubmitting = false,
                         errorMessage = null,
@@ -231,6 +231,7 @@ fun LicenseGate(
                             )
                         },
                         canRetryVerify = false,
+                        hasSavedKey = true,
                         isOnline = isOnline,
                         onActivate = {},
                         onRetryVerify = {}
@@ -239,13 +240,14 @@ fun LicenseGate(
 
                 else -> {
                     val locked = gateState as? LicenseGateState.Locked
-                    DarkActivationScreen(
+                    VexronActivationScreen(
                         isChecking = false,
                         isSubmitting = locked?.isSubmitting == true,
                         errorMessage = locked?.errorMessage,
                         successMessage = null,
                         expiryInfo = locked?.expiryInfo,
                         canRetryVerify = locked?.canRetryVerify == true,
+                        hasSavedKey = locked?.hasSavedKey == true,
                         isOnline = isOnline,
                         onActivate = { key -> scope.launch { manager.activateKey(key) } },
                         onRetryVerify = {
@@ -259,16 +261,16 @@ fun LicenseGate(
 }
 
 @Composable
-fun RegaliaSplashScreen(
+fun VexronSplashScreen(
     statusMessage: String,
     isOnline: Boolean
 ) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(RegaliaBackgroundBrush)
+            .background(VexronBackgroundBrush)
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .testTag("regalia_splash_screen"),
+            .testTag("vexron_splash_screen"),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -279,12 +281,12 @@ fun RegaliaSplashScreen(
             Box(
                 modifier = Modifier
                     .size(116.dp)
-                    .shadow(18.dp, RoundedCornerShape(28.dp), ambientColor = RegaliaPurplePrimary, spotColor = RegaliaPurplePrimary)
+                    .shadow(14.dp, RoundedCornerShape(28.dp), ambientColor = VexronPurplePrimary, spotColor = VexronPurplePrimary)
                     .clip(RoundedCornerShape(28.dp))
-                    .border(1.5.dp, RegaliaPurplePrimary.copy(alpha = 0.8f), RoundedCornerShape(28.dp))
+                    .border(1.5.dp, VexronPurplePrimary.copy(alpha = 0.8f), RoundedCornerShape(28.dp))
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.regalia_knight_logo_1797342601061),
+                    painter = painterResource(id = R.drawable.vexron_knight_logo_1797354868416),
                     contentDescription = stringResource(R.string.cd_app_logo),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -296,14 +298,14 @@ fun RegaliaSplashScreen(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = "REGALIA",
+                    text = "Vexron",
                     style = MaterialTheme.typography.displaySmall,
-                    color = RegaliaTextPrimary
+                    color = VexronTextPrimary
                 )
                 Text(
                     text = "Precision Chess Mastery",
                     style = MaterialTheme.typography.titleMedium,
-                    color = RegaliaLavender
+                    color = VexronLavender
                 )
             }
 
@@ -312,8 +314,8 @@ fun RegaliaSplashScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
                     .clip(RoundedCornerShape(14.dp))
-                    .background(RegaliaCard)
-                    .border(1.dp, RegaliaPurpleBorder, RoundedCornerShape(14.dp))
+                    .background(VexronCard)
+                    .border(1.dp, VexronPurpleBorder, RoundedCornerShape(14.dp))
                     .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
                 CircularProgressIndicator(
@@ -321,12 +323,12 @@ fun RegaliaSplashScreen(
                         .size(18.dp)
                         .testTag("license_loading_indicator"),
                     strokeWidth = 2.dp,
-                    color = RegaliaPurplePrimary
+                    color = VexronPurplePrimary
                 )
                 Text(
                     text = statusMessage,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = RegaliaTextSecondary
+                    color = VexronTextSecondary
                 )
             }
 
@@ -343,6 +345,34 @@ fun DarkActivationScreen(
     successMessage: String?,
     expiryInfo: String?,
     canRetryVerify: Boolean,
+    hasSavedKey: Boolean = false,
+    isOnline: Boolean = true,
+    onActivate: (String) -> Unit,
+    onRetryVerify: () -> Unit
+) {
+    VexronActivationScreen(
+        isChecking = isChecking,
+        isSubmitting = isSubmitting,
+        errorMessage = errorMessage,
+        successMessage = successMessage,
+        expiryInfo = expiryInfo,
+        canRetryVerify = canRetryVerify,
+        hasSavedKey = hasSavedKey,
+        isOnline = isOnline,
+        onActivate = onActivate,
+        onRetryVerify = onRetryVerify
+    )
+}
+
+@Composable
+fun VexronActivationScreen(
+    isChecking: Boolean,
+    isSubmitting: Boolean,
+    errorMessage: String?,
+    successMessage: String?,
+    expiryInfo: String?,
+    canRetryVerify: Boolean,
+    hasSavedKey: Boolean = false,
     isOnline: Boolean = true,
     onActivate: (String) -> Unit,
     onRetryVerify: () -> Unit
@@ -365,7 +395,7 @@ fun DarkActivationScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(RegaliaBackgroundBrush)
+            .background(VexronBackgroundBrush)
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .testTag("dark_activation_screen"),
         contentAlignment = Alignment.Center
@@ -379,17 +409,17 @@ fun DarkActivationScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Crowned knight logo with subtle electric purple glow
+            // Vexron knight emblem with electric purple lighting
             Box(
                 modifier = Modifier
                     .size(88.dp)
-                    .shadow(16.dp, RoundedCornerShape(22.dp), ambientColor = RegaliaPurplePrimary, spotColor = RegaliaPurplePrimary)
+                    .shadow(14.dp, RoundedCornerShape(22.dp), ambientColor = VexronPurplePrimary, spotColor = VexronPurplePrimary)
                     .clip(RoundedCornerShape(22.dp))
-                    .border(1.5.dp, RegaliaPurplePrimary.copy(alpha = 0.85f), RoundedCornerShape(22.dp))
+                    .border(1.5.dp, VexronPurplePrimary.copy(alpha = 0.85f), RoundedCornerShape(22.dp))
                     .testTag("activation_logo")
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.regalia_knight_logo_1797342601061),
+                    painter = painterResource(id = R.drawable.vexron_knight_logo_1797354868416),
                     contentDescription = stringResource(R.string.cd_app_logo),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -401,27 +431,27 @@ fun DarkActivationScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "Welcome to REGALIA",
+                    text = "Welcome to Vexron",
                     style = MaterialTheme.typography.displaySmall,
-                    color = RegaliaTextPrimary
+                    color = VexronTextPrimary
                 )
                 Text(
                     text = "Online License Verification",
                     style = MaterialTheme.typography.titleMedium,
-                    color = RegaliaLavender
+                    color = VexronLavender
                 )
             }
 
             NetworkStatusBadge(isOnline = isOnline)
 
-            // Main dark purple-bordered activation card
+            // Main charcoal & electric-purple activation card
             Surface(
                 shape = RoundedCornerShape(22.dp),
-                color = RegaliaCard,
+                color = VexronCard,
                 tonalElevation = 6.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, RegaliaPurpleBorder, RoundedCornerShape(22.dp))
+                    .border(1.dp, VexronPurpleBorder, RoundedCornerShape(22.dp))
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
@@ -440,187 +470,47 @@ fun DarkActivationScreen(
                                     .size(22.dp)
                                     .testTag("license_loading_indicator"),
                                 strokeWidth = 2.5.dp,
-                                color = RegaliaPurplePrimary
+                                color = VexronPurplePrimary
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
                                 text = "Verifying device license...",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = RegaliaTextPrimary
+                                color = VexronTextPrimary
                             )
                         }
                     } else {
-                        Text(
-                            text = "Enter your REGALIA activation key to verify this device online.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = RegaliaTextSecondary
-                        )
-
-                        OutlinedTextField(
-                            value = keyInput,
-                            onValueChange = { keyInput = it.uppercase() },
-                            label = { Text("Activation Key") },
-                            placeholder = { Text("SC-XXXX-XXXX-XXXX-XXXX") },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Key,
-                                    contentDescription = null,
-                                    tint = RegaliaPurplePrimary
-                                )
-                            },
-                            trailingIcon = {
-                                IconButton(
-                                    onClick = { isKeyVisible = !isKeyVisible },
-                                    modifier = Modifier.testTag("toggle_key_visibility_button")
-                                ) {
-                                    Icon(
-                                        imageVector = if (isKeyVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                        contentDescription = if (isKeyVisible) "Hide activation key" else "Show activation key",
-                                        tint = RegaliaLavender
-                                    )
-                                }
-                            },
-                            visualTransformation = if (isKeyVisible) {
-                                VisualTransformation.None
-                            } else {
-                                PasswordVisualTransformation()
-                            },
-                            singleLine = true,
-                            enabled = !isSubmitting && successMessage == null,
-                            keyboardOptions = KeyboardOptions(
-                                capitalization = KeyboardCapitalization.Characters,
-                                imeAction = ImeAction.Done
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onDone = {
-                                    if (keyInput.isNotBlank() && !isSubmitting) {
-                                        onActivate(keyInput)
-                                    }
-                                }
-                            ),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = RegaliaPurplePrimary,
-                                unfocusedBorderColor = RegaliaBorder,
-                                focusedLabelColor = RegaliaLavender,
-                                unfocusedLabelColor = RegaliaTextSecondary,
-                                focusedTextColor = RegaliaTextPrimary,
-                                unfocusedTextColor = RegaliaTextPrimary,
-                                cursorColor = RegaliaPurplePrimary,
-                                focusedContainerColor = RegaliaElevated.copy(alpha = 0.45f),
-                                unfocusedContainerColor = RegaliaElevated.copy(alpha = 0.25f)
-                            ),
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = MonoFontFamily),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("license_key_input")
-                        )
-
-                        val canSubmit = keyInput.isNotBlank() && !isSubmitting && successMessage == null
-                        Button(
-                            onClick = { onActivate(keyInput) },
-                            enabled = canSubmit,
-                            shape = RoundedCornerShape(14.dp),
-                            contentPadding = PaddingValues(),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color.Transparent,
-                                contentColor = RegaliaTextPrimary,
-                                disabledContainerColor = RegaliaElevated,
-                                disabledContentColor = RegaliaTextSecondary.copy(alpha = 0.6f)
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp)
-                                .testTag("activate_license_button")
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        brush = if (canSubmit) {
-                                            regaliaButtonGradient(RegaliaPurplePrimary)
-                                        } else {
-                                            Brush.horizontalGradient(listOf(RegaliaElevated, RegaliaElevated))
-                                        },
-                                        shape = RoundedCornerShape(14.dp)
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (isSubmitting) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier
-                                                .size(20.dp)
-                                                .testTag("license_loading_indicator"),
-                                            strokeWidth = 2.5.dp,
-                                            color = RegaliaLavender
-                                        )
-                                        Text(
-                                            text = "Verifying online...",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = RegaliaTextPrimary
-                                        )
-                                    }
-                                } else {
-                                    Text(
-                                        text = "Activate",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (canSubmit) RegaliaTextPrimary else RegaliaTextSecondary
-                                    )
-                                }
-                            }
-                        }
-
-                        if ((canRetryVerify || !errorMessage.isNullOrBlank()) && !isSubmitting && successMessage == null) {
-                            OutlinedButton(
-                                onClick = onRetryVerify,
+                        if (hasSavedKey && successMessage == null) {
+                            Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, RegaliaPurpleBorder),
+                                color = VexronViolet.copy(alpha = 0.16f),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("retry_verify_license_button")
+                                    .border(1.dp, VexronPurplePrimary.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                                    .testTag("saved_key_banner")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Refresh,
-                                    contentDescription = null,
-                                    tint = RegaliaLavender,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = if (canRetryVerify) "Retry Online Verification" else "Retry Connection Check",
-                                    color = RegaliaLavender
-                                )
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "Saved key stored on this device",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = VexronLavender
+                                    )
+                                    Text(
+                                        text = "Your encrypted key is preserved. Reconnect and tap Retry Verification to unlock Vexron, or activate a different key below.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = VexronTextSecondary
+                                    )
+                                }
                             }
-                        }
-
-                        if (!successMessage.isNullOrBlank()) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(RegaliaPurplePrimary.copy(alpha = 0.16f))
-                                    .border(1.dp, RegaliaPurplePrimary.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
-                                    .padding(12.dp)
-                                    .testTag("license_success_message")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.CheckCircle,
-                                    contentDescription = null,
-                                    tint = RegaliaSuccess
-                                )
-                                Text(
-                                    text = successMessage,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = RegaliaTextPrimary
-                                )
-                            }
+                        } else {
+                            Text(
+                                text = "Enter your Vexron activation key to verify this device online.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = VexronTextSecondary
+                            )
                         }
 
                         if (!errorMessage.isNullOrBlank()) {
@@ -647,15 +537,182 @@ fun DarkActivationScreen(
                                 )
                             }
                         }
+
+                        if (!successMessage.isNullOrBlank()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(VexronPurplePrimary.copy(alpha = 0.16f))
+                                    .border(1.dp, VexronPurplePrimary.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                                    .padding(12.dp)
+                                    .testTag("license_success_message")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = VexronSuccess
+                                )
+                                Text(
+                                    text = successMessage,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = VexronTextPrimary
+                                )
+                            }
+                        }
+
+                        if ((canRetryVerify || hasSavedKey || !errorMessage.isNullOrBlank()) && !isSubmitting && successMessage == null) {
+                            OutlinedButton(
+                                onClick = onRetryVerify,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, VexronPurpleBorder),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("retry_verify_license_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = null,
+                                    tint = VexronLavender,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (canRetryVerify || hasSavedKey) "Retry Verification" else "Retry Connection Check",
+                                    color = VexronLavender
+                                )
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = keyInput,
+                            onValueChange = { keyInput = it.uppercase() },
+                            label = { Text("Activation Key") },
+                            placeholder = { Text("VX-XXXX-XXXX-XXXX-XXXX") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Key,
+                                    contentDescription = null,
+                                    tint = VexronPurplePrimary
+                                )
+                            },
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = { isKeyVisible = !isKeyVisible },
+                                    modifier = Modifier.testTag("toggle_key_visibility_button")
+                                ) {
+                                    Icon(
+                                        imageVector = if (isKeyVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                        contentDescription = if (isKeyVisible) "Hide activation key" else "Show activation key",
+                                        tint = VexronLavender
+                                    )
+                                }
+                            },
+                            visualTransformation = if (isKeyVisible) {
+                                VisualTransformation.None
+                            } else {
+                                PasswordVisualTransformation()
+                            },
+                            singleLine = true,
+                            enabled = !isSubmitting && successMessage == null,
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Characters,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    if (keyInput.isNotBlank() && !isSubmitting) {
+                                        onActivate(keyInput)
+                                    }
+                                }
+                            ),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = VexronPurplePrimary,
+                                unfocusedBorderColor = VexronBorder,
+                                focusedLabelColor = VexronLavender,
+                                unfocusedLabelColor = VexronTextSecondary,
+                                focusedTextColor = VexronTextPrimary,
+                                unfocusedTextColor = VexronTextPrimary,
+                                cursorColor = VexronPurplePrimary,
+                                focusedContainerColor = VexronElevated.copy(alpha = 0.45f),
+                                unfocusedContainerColor = VexronElevated.copy(alpha = 0.25f)
+                            ),
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = MonoFontFamily),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("license_key_input")
+                        )
+
+                        val canSubmit = keyInput.isNotBlank() && !isSubmitting && successMessage == null
+                        Button(
+                            onClick = { onActivate(keyInput) },
+                            enabled = canSubmit,
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color.Transparent,
+                                contentColor = VexronTextPrimary,
+                                disabledContainerColor = VexronElevated,
+                                disabledContentColor = VexronTextSecondary.copy(alpha = 0.6f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .testTag("activate_license_button")
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        brush = if (canSubmit) {
+                                            vexronButtonGradient(VexronPurplePrimary)
+                                        } else {
+                                            Brush.horizontalGradient(listOf(VexronElevated, VexronElevated))
+                                        },
+                                        shape = RoundedCornerShape(14.dp)
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isSubmitting) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier
+                                                .size(20.dp)
+                                                .testTag("license_loading_indicator"),
+                                            strokeWidth = 2.5.dp,
+                                            color = VexronLavender
+                                        )
+                                        Text(
+                                            text = "Verifying online...",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = VexronTextPrimary
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = "Activate",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (canSubmit) VexronTextPrimary else VexronTextSecondary
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     // License protection & expiry block
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = RegaliaElevated,
+                        color = VexronElevated,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(1.dp, RegaliaBorder, RoundedCornerShape(12.dp))
+                            .border(1.dp, VexronBorder, RoundedCornerShape(12.dp))
                             .testTag("license_expiry_info")
                     ) {
                         Row(
@@ -666,19 +723,19 @@ fun DarkActivationScreen(
                             Icon(
                                 imageVector = Icons.Default.Schedule,
                                 contentDescription = null,
-                                tint = RegaliaLavender,
+                                tint = VexronLavender,
                                 modifier = Modifier.size(18.dp)
                             )
                             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(
                                     text = expiryInfo ?: "24-Hour Single-Device License",
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = RegaliaTextPrimary
+                                    color = VexronTextPrimary
                                 )
                                 Text(
                                     text = "Keys are encrypted locally with Android Keystore and verified online on every launch.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = RegaliaTextSecondary
+                                    color = VexronTextSecondary
                                 )
                             }
                         }
@@ -686,70 +743,109 @@ fun DarkActivationScreen(
                 }
             }
 
-            // Get Key / Support Card
+            // Get Key & Support Options
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = ::openTelegramBot,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, VexronPurpleBorder),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(50.dp)
+                        .testTag("get_key_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.VpnKey,
+                        contentDescription = null,
+                        tint = VexronPurplePrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Get Key",
+                        color = VexronTextPrimary,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = ::openTelegramBot,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, VexronPurpleBorder),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(50.dp)
+                        .testTag("support_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SupportAgent,
+                        contentDescription = null,
+                        tint = VexronLavender,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Support",
+                        color = VexronTextPrimary,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+
+            // Telegram Bot reference footer
             Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = RegaliaCard,
+                shape = RoundedCornerShape(16.dp),
+                color = VexronCard,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, RegaliaPurpleBorder, RoundedCornerShape(18.dp))
-                    .clip(RoundedCornerShape(18.dp))
-                    .clickable(onClick = ::openTelegramBot)
+                    .border(1.dp, VexronPurpleBorder, RoundedCornerShape(16.dp))
                     .testTag("telegram_bot_link")
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.weight(1f)
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        VexronViolet.copy(alpha = 0.4f),
+                                        VexronPurplePrimary.copy(alpha = 0.25f)
+                                    )
+                                )
+                            ),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.linearGradient(listOf(RegaliaViolet.copy(alpha = 0.4f), RegaliaPurplePrimary.copy(alpha = 0.25f)))
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Send,
-                                contentDescription = null,
-                                tint = RegaliaLavender,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Column {
-                            Text(
-                                text = "Get Key / Support",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = RegaliaTextPrimary
-                            )
-                            Text(
-                                text = TELEGRAM_BOT_USERNAME,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = RegaliaPurplePrimary,
-                                modifier = Modifier.testTag("telegram_bot_username")
-                            )
-                            Text(
-                                text = TELEGRAM_BOT_URL,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = RegaliaTextSecondary
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Send,
+                            contentDescription = null,
+                            tint = VexronLavender,
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
-                    Icon(
-                        imageVector = Icons.Default.OpenInNew,
-                        contentDescription = "Open support link",
-                        tint = RegaliaLavender,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Column {
+                        Text(
+                            text = TELEGRAM_BOT_USERNAME,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = VexronPurplePrimary,
+                            modifier = Modifier.testTag("telegram_bot_username")
+                        )
+                        Text(
+                            text = TELEGRAM_BOT_URL,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VexronTextSecondary
+                        )
+                    }
                 }
             }
 
@@ -757,7 +853,7 @@ fun DarkActivationScreen(
                 Text(
                     text = linkFeedback!!,
                     style = MaterialTheme.typography.labelSmall,
-                    color = RegaliaLavender
+                    color = VexronLavender
                 )
             }
         }
@@ -766,10 +862,10 @@ fun DarkActivationScreen(
 
 @Composable
 private fun NetworkStatusBadge(isOnline: Boolean) {
-    val badgeTint = if (isOnline) RegaliaSuccess else MaterialTheme.colorScheme.error
+    val badgeTint = if (isOnline) VexronSuccess else MaterialTheme.colorScheme.error
     Surface(
         shape = CircleShape,
-        color = RegaliaCard,
+        color = VexronCard,
         modifier = Modifier
             .border(1.dp, badgeTint.copy(alpha = 0.45f), CircleShape)
             .testTag("network_status_indicator")
@@ -788,7 +884,7 @@ private fun NetworkStatusBadge(isOnline: Boolean) {
             Text(
                 text = if (isOnline) "Connected • Server verification active" else "Offline • Internet connection required",
                 style = MaterialTheme.typography.labelSmall,
-                color = if (isOnline) RegaliaTextSecondary else MaterialTheme.colorScheme.error
+                color = if (isOnline) VexronTextSecondary else MaterialTheme.colorScheme.error
             )
         }
     }

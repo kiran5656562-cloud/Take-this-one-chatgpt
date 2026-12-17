@@ -36,7 +36,7 @@ import com.example.ui.components.InteractiveChessboard
 import com.example.ui.components.MoveHistoryStrip
 import com.example.ui.components.OpeningBadge
 import com.example.ui.components.TurnAndStatusBar
-import com.example.ui.theme.RegaliaBackgroundBrush
+import com.example.ui.theme.VexronBackgroundBrush
 
 @Composable
 fun BoardScreen(
@@ -57,7 +57,7 @@ fun BoardScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(RegaliaBackgroundBrush),
+            .background(VexronBackgroundBrush),
         contentAlignment = Alignment.TopCenter
     ) {
         Column(

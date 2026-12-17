@@ -337,7 +337,7 @@ class ShadowChessController(
         if (current.position.turn != current.myColor) return
 
         val matchingAnalysis = engine.analysis.value?.takeIf { it.fen == current.fen } ?: run {
-            _hintMessage.value = "Waiting for REGALIA analysis..."
+            _hintMessage.value = "Waiting for Vexron analysis..."
             return
         }
         val move = ChessRules.parseUciMove(current.position, matchingAnalysis.bestMoveUci) ?: return

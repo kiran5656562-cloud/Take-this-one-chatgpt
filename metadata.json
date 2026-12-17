@@ -1,6 +1,6 @@
 {
-  "name": "REGALIA",
-  "description": "REGALIA — Luxury chess assistant with a floating overlay board, interactive position analysis, and local tactical engine.",
+  "name": "Vexron",
+  "description": "Vexron — Precision chess assistant with a floating overlay board, interactive position analysis, and local tactical engine.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

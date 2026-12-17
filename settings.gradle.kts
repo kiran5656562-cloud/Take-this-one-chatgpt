@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "REGALIA"
+rootProject.name = "Vexron"
 
 include(":app")

@@ -61,8 +61,8 @@ import com.example.engine.CandidateMove
 import com.example.engine.EngineAnalysis
 import com.example.engine.EngineStatus
 import com.example.ui.theme.MonoFontFamily
-import com.example.ui.theme.RegaliaElevated
-import com.example.ui.theme.RegaliaPurpleBorder
+import com.example.ui.theme.VexronElevated
+import com.example.ui.theme.VexronPurpleBorder
 
 @Composable
 fun TurnAndStatusBar(
@@ -124,7 +124,7 @@ fun TurnAndStatusBar(
         }
 
         Surface(
-            color = RegaliaElevated,
+            color = VexronElevated,
             shape = RoundedCornerShape(8.dp)
         ) {
             Text(
@@ -146,7 +146,7 @@ fun OpeningBadge(
     if (opening == null) return
     Surface(
         shape = RoundedCornerShape(8.dp),
-        color = RegaliaElevated,
+        color = VexronElevated,
         modifier = modifier
             .fillMaxWidth()
             .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
@@ -238,7 +238,7 @@ fun CapturedAdvantagePanel(
 
             Surface(
                 shape = RoundedCornerShape(6.dp),
-                color = RegaliaElevated
+                color = VexronElevated
             ) {
                 Text(
                     text = advText,
@@ -312,7 +312,7 @@ fun EngineAnalysisCard(
                 color = if (engineStatus is EngineStatus.Error) {
                     MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
                 } else {
-                    RegaliaPurpleBorder
+                    VexronPurpleBorder
                 },
                 shape = RoundedCornerShape(14.dp)
             )
@@ -369,7 +369,7 @@ fun EngineAnalysisCard(
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "Starting REGALIA tactical engine...",
+                        text = "Starting Vexron tactical engine...",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -398,7 +398,7 @@ fun EngineAnalysisCard(
                                 modifier = Modifier.testTag("engine_best_move_text")
                             )
                             Text(
-                                text = "REGALIA ready • tap or drag an opponent piece",
+                                text = "Vexron ready • tap or drag an opponent piece",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -455,7 +455,7 @@ fun EngineAnalysisCard(
                                     } else if (activeAnalysis != null) {
                                         "Depth ${activeAnalysis.depth} • then enter $oppLabel's reply"
                                     } else {
-                                        "Depth $searchDepth • REGALIA Engine"
+                                        "Depth $searchDepth • Vexron Engine"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -514,7 +514,7 @@ fun EngineAnalysisCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(RegaliaElevated)
+                                    .background(VexronElevated)
                                     .padding(horizontal = 8.dp, vertical = if (compact) 4.dp else 6.dp)
                                     .testTag("move_explanation_banner")
                             ) {
@@ -622,7 +622,7 @@ private fun CandidateMovesRow(
                 color = if (isBest) {
                     MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
                 } else {
-                    RegaliaElevated
+                    VexronElevated
                 },
                 modifier = Modifier
                     .weight(1f)
@@ -783,7 +783,7 @@ fun BoardControlsRow(
                 onClick = onUndo,
                 enabled = canUndo,
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = RegaliaElevated,
+                    containerColor = VexronElevated,
                     contentColor = MaterialTheme.colorScheme.onSurface
                 ),
                 modifier = Modifier
@@ -799,7 +799,7 @@ fun BoardControlsRow(
             FilledTonalIconButton(
                 onClick = onReset,
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = RegaliaElevated,
+                    containerColor = VexronElevated,
                     contentColor = MaterialTheme.colorScheme.onSurface
                 ),
                 modifier = Modifier
@@ -816,7 +816,7 @@ fun BoardControlsRow(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
-                    .background(RegaliaElevated)
+                    .background(VexronElevated)
                     .padding(2.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {

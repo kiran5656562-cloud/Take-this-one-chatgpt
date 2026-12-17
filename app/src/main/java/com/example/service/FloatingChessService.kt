@@ -31,7 +31,7 @@ import com.example.ShadowChessApp
 import com.example.ShadowChessController
 import com.example.licensing.LicenseManager
 import com.example.ui.overlay.FloatingOverlayContent
-import com.example.ui.theme.RegaliaTheme
+import com.example.ui.theme.VexronTheme
 import kotlin.math.roundToInt
 
 class FloatingChessService : Service() {
@@ -148,7 +148,7 @@ class FloatingChessService : Service() {
                 val density = resources.displayMetrics.density
                 val panelWidthDp = (panelWidthPxState / density).roundToInt().coerceAtLeast(220)
 
-                RegaliaTheme(accentOverride = uiState.settings.boardTheme.accentColor) {
+                VexronTheme(accentOverride = uiState.settings.boardTheme.accentColor) {
                     FloatingOverlayContent(
                         uiState = uiState,
                         isMinimized = isMinimizedState,

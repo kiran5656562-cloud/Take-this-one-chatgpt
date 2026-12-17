@@ -38,14 +38,14 @@ const val DEFAULT_LICENSE_BASE_URL = "https://shadow-chess-license.shadowchesske
 const val TELEGRAM_BOT_USERNAME = "@ShadowChessKeyBot"
 const val TELEGRAM_BOT_URL = "https://t.me/ShadowChessKeyBot"
 
-object RegaliaLicenseMessages {
-    const val INVALID_KEY = "Invalid activation key. Please check and try again."
-    const val EXPIRED_KEY = "Your activation key has expired. Please enter a new key."
+object VexronLicenseMessages {
+    const val INVALID_KEY = "Invalid activation key."
+    const val EXPIRED_KEY = "Your activation key has expired. Enter another key."
     const val REVOKED_KEY = "This activation key has been revoked."
-    const val NO_INTERNET = "Internet connection required to verify your key."
-    const val SERVER_UNAVAILABLE = "Verification server is temporarily unavailable. Please try again."
+    const val NO_INTERNET = "Internet connection required."
+    const val SERVER_UNAVAILABLE = "Verification server temporarily unavailable."
     const val DEVICE_LIMIT_REACHED = "This key is already activated on another device."
-    const val ACTIVATION_SUCCESS = "Activation successful. Welcome to REGALIA."
+    const val ACTIVATION_SUCCESS = "Activation successful. Welcome to Vexron."
 }
 
 sealed interface DeviceIdentityResult {
@@ -147,7 +147,7 @@ class AndroidKeystoreSecretCipher(
 
     companion object {
         private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
-        private const val KEY_ALIAS = "regalia_license_aes_v1"
+        private const val KEY_ALIAS = "vexron_license_aes_v1"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val GCM_TAG_BITS = 128
         private const val PREFIX_V1 = "v1:"
@@ -410,14 +410,14 @@ class HttpLicenseApiClient(
 
                 if (status >= 500) {
                     return@withContext LicenseApiResponse.Outage(
-                        message = RegaliaLicenseMessages.SERVER_UNAVAILABLE,
+                        message = VexronLicenseMessages.SERVER_UNAVAILABLE,
                         isNoInternet = false
                     )
                 }
 
                 val json = runCatching { JSONObject(rawBody) }.getOrNull()
                     ?: return@withContext LicenseApiResponse.Outage(
-                        message = RegaliaLicenseMessages.SERVER_UNAVAILABLE,
+                        message = VexronLicenseMessages.SERVER_UNAVAILABLE,
                         isNoInternet = false
                     )
 
@@ -427,14 +427,14 @@ class HttpLicenseApiClient(
                     val activatedAt = json.optLong("activatedAt", 0L).takeIf { it > 0L }
                     if (expiresAt <= 0L) {
                         return@withContext LicenseApiResponse.Outage(
-                            message = RegaliaLicenseMessages.SERVER_UNAVAILABLE,
+                            message = VexronLicenseMessages.SERVER_UNAVAILABLE,
                             isNoInternet = false
                         )
                     }
                     if (expiresAt <= serverTime) {
                         return@withContext LicenseApiResponse.Rejected(
                             code = "EXPIRED",
-                            message = RegaliaLicenseMessages.EXPIRED_KEY,
+                            message = VexronLicenseMessages.EXPIRED_KEY,
                             expiredAtSec = expiresAt
                         )
                     }
@@ -446,7 +446,7 @@ class HttpLicenseApiClient(
                 } else {
                     val code = json.optString("code", "REJECTED")
                     val errorMsg = json.optString("error").ifBlank {
-                        RegaliaLicenseMessages.INVALID_KEY
+                        VexronLicenseMessages.INVALID_KEY
                     }
                     val expiredAt = json.optLong("expiresAt", 0L).takeIf { it > 0L }
                     LicenseApiResponse.Rejected(
@@ -457,27 +457,27 @@ class HttpLicenseApiClient(
                 }
             } catch (_: UnknownHostException) {
                 LicenseApiResponse.Outage(
-                    message = RegaliaLicenseMessages.NO_INTERNET,
+                    message = VexronLicenseMessages.NO_INTERNET,
                     isNoInternet = true
                 )
             } catch (_: ConnectException) {
                 LicenseApiResponse.Outage(
-                    message = RegaliaLicenseMessages.NO_INTERNET,
+                    message = VexronLicenseMessages.NO_INTERNET,
                     isNoInternet = true
                 )
             } catch (_: SocketTimeoutException) {
                 LicenseApiResponse.Outage(
-                    message = RegaliaLicenseMessages.SERVER_UNAVAILABLE,
+                    message = VexronLicenseMessages.SERVER_UNAVAILABLE,
                     isNoInternet = false
                 )
             } catch (_: IOException) {
                 LicenseApiResponse.Outage(
-                    message = RegaliaLicenseMessages.SERVER_UNAVAILABLE,
+                    message = VexronLicenseMessages.SERVER_UNAVAILABLE,
                     isNoInternet = false
                 )
             } catch (_: Throwable) {
                 LicenseApiResponse.Outage(
-                    message = RegaliaLicenseMessages.SERVER_UNAVAILABLE,
+                    message = VexronLicenseMessages.SERVER_UNAVAILABLE,
                     isNoInternet = false
                 )
             } finally {
@@ -487,7 +487,7 @@ class HttpLicenseApiClient(
 }
 
 sealed interface LicenseGateState {
-    data class Checking(val message: String = "Verifying your REGALIA license...") : LicenseGateState
+    data class Checking(val message: String = "Verifying your Vexron license...") : LicenseGateState
 
     data class Locked(
         val errorMessage: String? = null,
@@ -509,7 +509,8 @@ class LicenseManager(
     private val apiClient: LicenseApiClient,
     private val deviceIdentityProvider: DeviceIdentityProvider,
     private val networkAvailabilityProvider: NetworkAvailabilityProvider,
-    private val clock: LicenseClock = SystemLicenseClock
+    private val clock: LicenseClock = SystemLicenseClock,
+    private val integrityVerifier: IntegrityVerifier = PassThroughIntegrityVerifier
 ) {
     private val _state = MutableStateFlow<LicenseGateState>(LicenseGateState.Checking())
     val state: StateFlow<LicenseGateState> = _state.asStateFlow()
@@ -519,17 +520,30 @@ class LicenseManager(
     private val verifyMutex = Mutex()
 
     /**
-     * In-memory authorization check backed strictly by live server confirmation.
-     * Cached timestamps or offline checks never grant access.
+     * In-memory authorization check backed strictly by live server confirmation and
+     * runtime integrity verification. Cached timestamps or offline state never grant access.
      */
-    fun isAuthorized(): Boolean = _state.value is LicenseGateState.Activated
+    fun isAuthorized(): Boolean =
+        integrityVerifier.verify().isTrusted && _state.value is LicenseGateState.Activated
 
     /**
      * Mandatory online verification executed on app startup and every foreground return.
-     * Never grants offline access or bypasses server confirmation.
+     * Clears stale errors first, waits for server confirmation, and preserves encrypted saved keys
+     * across temporary network/server outages.
      */
     suspend fun verifyOnStartupOrResume(showCheckingWhenLocked: Boolean = true) {
         verifyMutex.withLock {
+            val integrity = integrityVerifier.verify()
+            if (integrity is IntegrityStatus.Compromised) {
+                _state.value = LicenseGateState.Locked(
+                    errorMessage = integrity.reason,
+                    expiryInfo = null,
+                    canRetryVerify = false,
+                    hasSavedKey = false
+                )
+                return
+            }
+
             val cached = storage.readActive()
             if (cached == null) {
                 val expiredNote = storage.readLastExpiredAt()?.let { formatExpiredNote(it) }
@@ -543,12 +557,12 @@ class LicenseManager(
             }
 
             if (showCheckingWhenLocked && _state.value !is LicenseGateState.Activated) {
-                _state.value = LicenseGateState.Checking("Verifying saved license with server...")
+                _state.value = LicenseGateState.Checking("Verifying saved Vexron license...")
             }
 
             if (!networkAvailabilityProvider.isOnline()) {
                 _state.value = LicenseGateState.Locked(
-                    errorMessage = RegaliaLicenseMessages.NO_INTERNET,
+                    errorMessage = VexronLicenseMessages.NO_INTERNET,
                     expiryInfo = formatExpiryNote(cached.expiresAtSec, clock.wallTimeSeconds()),
                     canRetryVerify = true,
                     hasSavedKey = true
@@ -571,7 +585,7 @@ class LicenseManager(
             if (cached.deviceHash != null && cached.deviceHash != deviceHash) {
                 storage.clearActive()
                 _state.value = LicenseGateState.Locked(
-                    errorMessage = RegaliaLicenseMessages.DEVICE_LIMIT_REACHED,
+                    errorMessage = VexronLicenseMessages.DEVICE_LIMIT_REACHED,
                     expiryInfo = null,
                     canRetryVerify = false,
                     hasSavedKey = false
@@ -612,9 +626,9 @@ class LicenseManager(
 
                 is LicenseApiResponse.Outage -> {
                     val msg = if (resp.isNoInternet || !networkAvailabilityProvider.isOnline()) {
-                        RegaliaLicenseMessages.NO_INTERNET
+                        VexronLicenseMessages.NO_INTERNET
                     } else {
-                        RegaliaLicenseMessages.SERVER_UNAVAILABLE
+                        VexronLicenseMessages.SERVER_UNAVAILABLE
                     }
                     _state.value = LicenseGateState.Locked(
                         errorMessage = msg,
@@ -629,24 +643,35 @@ class LicenseManager(
 
     suspend fun activateKey(rawKey: String) {
         verifyMutex.withLock {
-            val cleanKey = rawKey.trim().uppercase()
-            if (cleanKey.isBlank()) {
+            val integrity = integrityVerifier.verify()
+            if (integrity is IntegrityStatus.Compromised) {
                 _state.value = LicenseGateState.Locked(
-                    errorMessage = RegaliaLicenseMessages.INVALID_KEY,
-                    expiryInfo = (_state.value as? LicenseGateState.Locked)?.expiryInfo,
-                    canRetryVerify = storage.readActive() != null,
-                    hasSavedKey = storage.readActive() != null
+                    errorMessage = integrity.reason,
+                    expiryInfo = null,
+                    canRetryVerify = false,
+                    hasSavedKey = false
                 )
                 return
             }
 
+            val cleanKey = rawKey.trim().uppercase()
             val prevLocked = _state.value as? LicenseGateState.Locked
             val prevExpiryInfo = prevLocked?.expiryInfo
             val hasSaved = storage.readActive() != null
 
+            if (cleanKey.isBlank()) {
+                _state.value = LicenseGateState.Locked(
+                    errorMessage = VexronLicenseMessages.INVALID_KEY,
+                    expiryInfo = prevExpiryInfo,
+                    canRetryVerify = hasSaved,
+                    hasSavedKey = hasSaved
+                )
+                return
+            }
+
             if (!networkAvailabilityProvider.isOnline()) {
                 _state.value = LicenseGateState.Locked(
-                    errorMessage = RegaliaLicenseMessages.NO_INTERNET,
+                    errorMessage = VexronLicenseMessages.NO_INTERNET,
                     expiryInfo = prevExpiryInfo,
                     canRetryVerify = hasSaved,
                     isSubmitting = false,
@@ -691,7 +716,7 @@ class LicenseManager(
                     _state.value = LicenseGateState.Activated(
                         expiresAtSec = resp.expiresAtSec,
                         lastVerifiedWallSec = nowWall,
-                        justActivatedMessage = RegaliaLicenseMessages.ACTIVATION_SUCCESS
+                        justActivatedMessage = VexronLicenseMessages.ACTIVATION_SUCCESS
                     )
                 }
 
@@ -700,20 +725,21 @@ class LicenseManager(
                     if (resp.code == "EXPIRED" || resp.code == "REVOKED" || resp.code == "DEVICE_MISMATCH") {
                         storage.clearActive(expiredAtSec = resp.expiredAtSec)
                     }
+                    val stillHasSaved = storage.readActive() != null
                     _state.value = LicenseGateState.Locked(
                         errorMessage = mappedMessage,
                         expiryInfo = resp.expiredAtSec?.let { formatExpiredNote(it) } ?: prevExpiryInfo,
-                        canRetryVerify = false,
+                        canRetryVerify = stillHasSaved,
                         isSubmitting = false,
-                        hasSavedKey = storage.readActive() != null
+                        hasSavedKey = stillHasSaved
                     )
                 }
 
                 is LicenseApiResponse.Outage -> {
                     val msg = if (resp.isNoInternet || !networkAvailabilityProvider.isOnline()) {
-                        RegaliaLicenseMessages.NO_INTERNET
+                        VexronLicenseMessages.NO_INTERNET
                     } else {
-                        RegaliaLicenseMessages.SERVER_UNAVAILABLE
+                        VexronLicenseMessages.SERVER_UNAVAILABLE
                     }
                     _state.value = LicenseGateState.Locked(
                         errorMessage = msg,
@@ -739,11 +765,11 @@ class LicenseManager(
     }
 
     private fun mapRejectionMessage(code: String, serverMessage: String): String = when (code.uppercase()) {
-        "INVALID_KEY", "NOT_FOUND", "NOT_ACTIVATED" -> RegaliaLicenseMessages.INVALID_KEY
-        "EXPIRED" -> RegaliaLicenseMessages.EXPIRED_KEY
-        "REVOKED" -> RegaliaLicenseMessages.REVOKED_KEY
-        "DEVICE_MISMATCH", "DEVICE_LIMIT_REACHED" -> RegaliaLicenseMessages.DEVICE_LIMIT_REACHED
-        else -> serverMessage.ifBlank { RegaliaLicenseMessages.INVALID_KEY }
+        "INVALID_KEY", "NOT_FOUND", "NOT_ACTIVATED" -> VexronLicenseMessages.INVALID_KEY
+        "EXPIRED" -> VexronLicenseMessages.EXPIRED_KEY
+        "REVOKED" -> VexronLicenseMessages.REVOKED_KEY
+        "DEVICE_MISMATCH", "DEVICE_LIMIT_REACHED" -> VexronLicenseMessages.DEVICE_LIMIT_REACHED
+        else -> serverMessage.ifBlank { VexronLicenseMessages.INVALID_KEY }
     }
 
     companion object {
@@ -770,7 +796,8 @@ class LicenseManager(
                 storage = SharedPreferencesLicenseStorage(appCtx),
                 apiClient = HttpLicenseApiClient(DEFAULT_LICENSE_BASE_URL),
                 deviceIdentityProvider = AndroidDeviceIdentityProvider(appCtx),
-                networkAvailabilityProvider = AndroidNetworkMonitor(appCtx)
+                networkAvailabilityProvider = AndroidNetworkMonitor(appCtx),
+                integrityVerifier = AndroidAppIntegrityChecker(appCtx)
             )
         }
     }

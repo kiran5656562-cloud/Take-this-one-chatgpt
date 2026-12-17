@@ -73,16 +73,16 @@ import com.example.data.BlunderSensitivity
 import com.example.data.BoardThemeId
 import com.example.engine.EngineStatus
 import com.example.ui.theme.MonoFontFamily
-import com.example.ui.theme.RegaliaBackgroundBrush
-import com.example.ui.theme.RegaliaBlack
-import com.example.ui.theme.RegaliaCard
-import com.example.ui.theme.RegaliaElevated
-import com.example.ui.theme.RegaliaLavender
-import com.example.ui.theme.RegaliaPurpleBorder
-import com.example.ui.theme.RegaliaPurplePrimary
-import com.example.ui.theme.RegaliaTextPrimary
-import com.example.ui.theme.RegaliaTextSecondary
-import com.example.ui.theme.regaliaButtonGradient
+import com.example.ui.theme.VexronBackgroundBrush
+import com.example.ui.theme.VexronBlack
+import com.example.ui.theme.VexronCard
+import com.example.ui.theme.VexronElevated
+import com.example.ui.theme.VexronLavender
+import com.example.ui.theme.VexronPurpleBorder
+import com.example.ui.theme.VexronPurplePrimary
+import com.example.ui.theme.VexronTextPrimary
+import com.example.ui.theme.VexronTextSecondary
+import com.example.ui.theme.vexronButtonGradient
 import kotlin.math.roundToInt
 
 @Composable
@@ -114,7 +114,7 @@ fun HomeScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(RegaliaBackgroundBrush),
+            .background(VexronBackgroundBrush),
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
@@ -209,10 +209,10 @@ private fun ColorSelectionCard(
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = RegaliaCard,
+        color = VexronCard,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, RegaliaPurpleBorder, RoundedCornerShape(18.dp))
+            .border(1.dp, VexronPurpleBorder, RoundedCornerShape(18.dp))
             .testTag("color_selection_card")
     ) {
         Column(
@@ -244,7 +244,7 @@ private fun ColorSelectionCard(
                     val selected = myColor == color
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = if (selected) accentColor.copy(alpha = 0.18f) else RegaliaElevated,
+                        color = if (selected) accentColor.copy(alpha = 0.18f) else VexronElevated,
                         modifier = Modifier
                             .weight(1f)
                             .border(
@@ -311,7 +311,7 @@ private fun HeroBannerCard(
     val accent = uiState.settings.boardTheme.accentColor
     Surface(
         shape = RoundedCornerShape(22.dp),
-        color = RegaliaCard,
+        color = VexronCard,
         tonalElevation = 6.dp,
         modifier = Modifier
             .fillMaxWidth()
@@ -324,7 +324,7 @@ private fun HeroBannerCard(
                     .height(168.dp)
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.regalia_hero_banner_1797342600794),
+                    painter = painterResource(id = R.drawable.vexron_hero_banner_1797354873372),
                     contentDescription = stringResource(R.string.cd_hero_banner),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -335,9 +335,9 @@ private fun HeroBannerCard(
                         .background(
                             Brush.horizontalGradient(
                                 colors = listOf(
-                                    Color(0xF506050A),
-                                    Color(0xCC0A0712),
-                                    Color(0x4506050A)
+                                    Color(0xF506050B),
+                                    Color(0xCC0A0714),
+                                    Color(0x4506050B)
                                 )
                             )
                         )
@@ -351,12 +351,12 @@ private fun HeroBannerCard(
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Image(
-                        painter = painterResource(id = R.drawable.regalia_knight_logo_1797342601061),
+                        painter = painterResource(id = R.drawable.vexron_knight_logo_1797354868416),
                         contentDescription = stringResource(R.string.cd_app_logo),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(66.dp)
-                            .shadow(12.dp, RoundedCornerShape(16.dp), ambientColor = accent, spotColor = accent)
+                            .shadow(10.dp, RoundedCornerShape(16.dp), ambientColor = accent, spotColor = accent)
                             .clip(RoundedCornerShape(16.dp))
                             .border(1.5.dp, accent.copy(alpha = 0.8f), RoundedCornerShape(16.dp))
                     )
@@ -365,19 +365,19 @@ private fun HeroBannerCard(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = "REGALIA",
+                            text = "Vexron",
                             style = MaterialTheme.typography.displaySmall,
-                            color = RegaliaTextPrimary
+                            color = VexronTextPrimary
                         )
                         Text(
                             text = "Tactical Chess Assistant",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = RegaliaLavender
+                            color = VexronLavender
                         )
                         Text(
                             text = "Float over any chess app, enter opponent moves, and reveal your strongest reply instantly.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = RegaliaTextSecondary
+                            color = VexronTextSecondary
                         )
                     }
                 }
@@ -393,7 +393,7 @@ private fun HeroBannerCard(
                     Text(
                         text = licenseExpiryText,
                         style = MaterialTheme.typography.labelSmall,
-                        color = RegaliaLavender,
+                        color = VexronLavender,
                         modifier = Modifier.testTag("home_license_expiry_text")
                     )
                 }
@@ -403,7 +403,7 @@ private fun HeroBannerCard(
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color.Transparent,
-                        contentColor = RegaliaTextPrimary
+                        contentColor = VexronTextPrimary
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -419,7 +419,7 @@ private fun HeroBannerCard(
                                         listOf(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.error.copy(alpha = 0.85f))
                                     )
                                 } else {
-                                    regaliaButtonGradient(accent)
+                                    vexronButtonGradient(accent)
                                 },
                                 shape = RoundedCornerShape(14.dp)
                             ),
@@ -432,7 +432,7 @@ private fun HeroBannerCard(
                             Icon(
                                 imageVector = if (uiState.isOverlayActive) Icons.Default.Close else Icons.Default.Layers,
                                 contentDescription = null,
-                                tint = if (uiState.isOverlayActive) RegaliaBlack else RegaliaTextPrimary
+                                tint = if (uiState.isOverlayActive) VexronBlack else VexronTextPrimary
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
@@ -443,7 +443,7 @@ private fun HeroBannerCard(
                                 },
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = if (uiState.isOverlayActive) RegaliaBlack else RegaliaTextPrimary
+                                color = if (uiState.isOverlayActive) VexronBlack else VexronTextPrimary
                             )
                         }
                     }
@@ -505,10 +505,10 @@ private fun EngineStatusCard(
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = RegaliaCard,
+        color = VexronCard,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, RegaliaPurpleBorder, RoundedCornerShape(18.dp))
+            .border(1.dp, VexronPurpleBorder, RoundedCornerShape(18.dp))
             .testTag("home_engine_status_card")
     ) {
         Column(
@@ -528,7 +528,7 @@ private fun EngineStatusCard(
                         modifier = Modifier
                             .size(38.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(RegaliaElevated),
+                            .background(VexronElevated),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -581,7 +581,7 @@ private fun EngineStatusCard(
             if (analysis != null) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = RegaliaElevated,
+                    color = VexronElevated,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -626,7 +626,7 @@ private fun OverlayPermissionCard(
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = RegaliaCard,
+        color = VexronCard,
         modifier = Modifier
             .fillMaxWidth()
             .border(
@@ -680,7 +680,7 @@ private fun OverlayPermissionCard(
             if (!hasOverlayPermission) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = RegaliaElevated,
+                    color = VexronElevated,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -698,7 +698,7 @@ private fun OverlayPermissionCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "2. Find REGALIA in the system list.",
+                            text = "2. Find Vexron in the system list.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -740,10 +740,10 @@ private fun SearchDepthCard(
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = RegaliaCard,
+        color = VexronCard,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, RegaliaPurpleBorder, RoundedCornerShape(18.dp))
+            .border(1.dp, VexronPurpleBorder, RoundedCornerShape(18.dp))
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -775,7 +775,7 @@ private fun SearchDepthCard(
 
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = RegaliaElevated
+                    color = VexronElevated
                 ) {
                     Text(
                         text = "d$sliderDepth",
@@ -814,7 +814,7 @@ private fun SearchDepthCard(
                     val selected = sliderDepth == depth
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = if (selected) accentColor.copy(alpha = 0.2f) else RegaliaElevated,
+                        color = if (selected) accentColor.copy(alpha = 0.2f) else VexronElevated,
                         modifier = Modifier
                             .weight(1f)
                             .border(
@@ -856,10 +856,10 @@ private fun BoardThemeCard(
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = RegaliaCard,
+        color = VexronCard,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, RegaliaPurpleBorder, RoundedCornerShape(18.dp))
+            .border(1.dp, VexronPurpleBorder, RoundedCornerShape(18.dp))
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -887,7 +887,7 @@ private fun BoardThemeCard(
                             val isSelected = theme == selectedTheme
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = if (isSelected) RegaliaElevated else MaterialTheme.colorScheme.surface,
+                                color = if (isSelected) VexronElevated else MaterialTheme.colorScheme.surface,
                                 modifier = Modifier
                                     .weight(1f)
                                     .border(
@@ -989,10 +989,10 @@ private fun AnalysisFeaturesSettingsCard(
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = RegaliaCard,
+        color = VexronCard,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, RegaliaPurpleBorder, RoundedCornerShape(18.dp))
+            .border(1.dp, VexronPurpleBorder, RoundedCornerShape(18.dp))
             .testTag("analysis_features_settings_card")
     ) {
         Column(
@@ -1052,7 +1052,7 @@ private fun AnalysisFeaturesSettingsCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(RegaliaElevated)
+                        .background(VexronElevated)
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -1069,7 +1069,7 @@ private fun AnalysisFeaturesSettingsCard(
                             val selected = s.blunderSensitivity == level
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = if (selected) accent.copy(alpha = 0.2f) else RegaliaCard,
+                                color = if (selected) accent.copy(alpha = 0.2f) else VexronCard,
                                 modifier = Modifier
                                     .weight(1f)
                                     .border(
@@ -1098,7 +1098,7 @@ private fun AnalysisFeaturesSettingsCard(
 
             FeatureToggleRow(
                 title = "Move Explanations",
-                subtitle = "Explain REGALIA's top move using board-verified concepts",
+                subtitle = "Explain Vexron's top move using board-verified concepts",
                 checked = s.enableMoveExplanations,
                 onCheckedChange = onToggleMoveExplanations,
                 testTag = "switch_move_explanations"
@@ -1156,10 +1156,10 @@ private fun FeatureToggleRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = RegaliaTextPrimary,
-                checkedTrackColor = RegaliaPurplePrimary,
-                uncheckedThumbColor = RegaliaLavender,
-                uncheckedTrackColor = RegaliaElevated
+                checkedThumbColor = VexronTextPrimary,
+                checkedTrackColor = VexronPurplePrimary,
+                uncheckedThumbColor = VexronLavender,
+                uncheckedTrackColor = VexronElevated
             ),
             modifier = Modifier.testTag(testTag)
         )

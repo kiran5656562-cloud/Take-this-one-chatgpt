@@ -8,50 +8,50 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-private val RegaliaDarkScheme = darkColorScheme(
-    primary = RegaliaPurplePrimary,
-    onPrimary = RegaliaBlack,
-    primaryContainer = RegaliaPurpleContainer,
-    onPrimaryContainer = RegaliaTextPrimary,
-    secondary = RegaliaLavender,
-    onSecondary = RegaliaBlack,
-    secondaryContainer = RegaliaElevated,
-    onSecondaryContainer = RegaliaTextPrimary,
-    tertiary = RegaliaViolet,
-    onTertiary = RegaliaTextPrimary,
-    background = RegaliaBlack,
-    onBackground = RegaliaTextPrimary,
-    surface = RegaliaSurface,
-    onSurface = RegaliaTextPrimary,
-    surfaceVariant = RegaliaCard,
-    onSurfaceVariant = RegaliaTextSecondary,
-    outline = RegaliaBorder,
-    error = RegaliaError,
-    onError = RegaliaBlack,
-    errorContainer = RegaliaErrorContainer,
-    onErrorContainer = RegaliaTextPrimary
+private val VexronDarkScheme = darkColorScheme(
+    primary = VexronPurplePrimary,
+    onPrimary = VexronBlack,
+    primaryContainer = VexronPurpleContainer,
+    onPrimaryContainer = VexronTextPrimary,
+    secondary = VexronLavender,
+    onSecondary = VexronBlack,
+    secondaryContainer = VexronElevated,
+    onSecondaryContainer = VexronTextPrimary,
+    tertiary = VexronViolet,
+    onTertiary = VexronTextPrimary,
+    background = VexronBlack,
+    onBackground = VexronTextPrimary,
+    surface = VexronCharcoal,
+    onSurface = VexronTextPrimary,
+    surfaceVariant = VexronCard,
+    onSurfaceVariant = VexronTextSecondary,
+    outline = VexronBorder,
+    error = VexronError,
+    onError = VexronBlack,
+    errorContainer = VexronErrorContainer,
+    onErrorContainer = VexronTextPrimary
 )
 
-val RegaliaShapes = Shapes(
+val VexronShapes = Shapes(
     small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(18.dp),
     large = RoundedCornerShape(24.dp)
 )
 
 @Composable
-fun RegaliaTheme(
+fun VexronTheme(
     accentOverride: Color? = null,
     content: @Composable () -> Unit
 ) {
     val scheme = if (accentOverride != null) {
-        RegaliaDarkScheme.copy(primary = accentOverride)
+        VexronDarkScheme.copy(primary = accentOverride)
     } else {
-        RegaliaDarkScheme
+        VexronDarkScheme
     }
     MaterialTheme(
         colorScheme = scheme,
         typography = ShadowChessTypography,
-        shapes = RegaliaShapes,
+        shapes = VexronShapes,
         content = content
     )
 }
@@ -61,5 +61,5 @@ fun ShadowChessTheme(
     accentOverride: Color? = null,
     content: @Composable () -> Unit
 ) {
-    RegaliaTheme(accentOverride = accentOverride, content = content)
+    VexronTheme(accentOverride = accentOverride, content = content)
 }

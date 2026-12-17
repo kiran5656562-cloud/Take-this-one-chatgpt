@@ -37,7 +37,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 private class FakeEngineClient : ChessEngineClient {
-    private val _status = MutableStateFlow<EngineStatus>(EngineStatus.Ready("Stockfish 19 Lite WASM"))
+    private val _status = MutableStateFlow<EngineStatus>(EngineStatus.Ready("Vexron Tactical Engine"))
     override val status: StateFlow<EngineStatus> = _status.asStateFlow()
 
     private val _analysis = MutableStateFlow<EngineAnalysis?>(null)
@@ -199,11 +199,13 @@ class ShadowChessRobolectricTest {
 
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("dark_activation_screen").assertIsDisplayed()
-        composeRule.onNodeWithText("Welcome to REGALIA").assertIsDisplayed()
+        composeRule.onNodeWithText("Welcome to Vexron").assertIsDisplayed()
         composeRule.onNodeWithTag("network_status_indicator").assertIsDisplayed()
         composeRule.onNodeWithTag("license_key_input").assertIsDisplayed()
         composeRule.onNodeWithTag("toggle_key_visibility_button").assertIsDisplayed()
         composeRule.onNodeWithTag("activate_license_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("get_key_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("support_button").assertIsDisplayed()
         composeRule.onNodeWithTag("license_expiry_info").assertIsDisplayed()
         composeRule.onNodeWithTag("telegram_bot_link").assertIsDisplayed()
         composeRule.onNodeWithText("@ShadowChessKeyBot").assertIsDisplayed()
@@ -221,8 +223,9 @@ class ShadowChessRobolectricTest {
         }
 
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("REGALIA").assertIsDisplayed()
+        composeRule.onNodeWithText("Vexron").assertIsDisplayed()
         composeRule.onNodeWithText("Stockfish 19", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("REGALIA", substring = true, ignoreCase = true).assertDoesNotExist()
         composeRule.onNodeWithTag("color_selection_card").assertIsDisplayed()
         composeRule.onNodeWithTag("start_floating_board_button").assertIsDisplayed()
 

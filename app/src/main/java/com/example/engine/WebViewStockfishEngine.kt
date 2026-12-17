@@ -53,8 +53,8 @@ class WebViewStockfishEngine(
 
     private var webView: WebView? = null
     @Suppress("unused")
-    private var internalEngineIdName: String = "Stockfish 19 Lite WASM"
-    private val displayEngineName: String = "REGALIA Tactical Engine"
+    private var internalEngineIdName: String = "local-uci-wasm"
+    private val displayEngineName: String = "Vexron Tactical Engine"
     private var isEngineReady = false
     private var isDisposed = false
     private var isSearching = false

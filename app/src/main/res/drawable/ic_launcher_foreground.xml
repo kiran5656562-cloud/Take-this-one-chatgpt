@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/regalia_knight_logo_1797342601061"
+        android:drawable="@drawable/vexron_knight_logo_1797354868416"
         android:gravity="center" />
 </layer-list>

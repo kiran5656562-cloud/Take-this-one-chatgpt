@@ -307,7 +307,7 @@ object ChessAnalysisInsights {
         }
 
         val summary = when (quality) {
-            MoveQuality.BEST -> "$playedSan matches top REGALIA move ($diffText)"
+            MoveQuality.BEST -> "$playedSan matches top Vexron move ($diffText)"
             MoveQuality.EXCELLENT, MoveQuality.GOOD -> {
                 val bestHint = expectedBestSan?.let { " • Best: $it" }.orEmpty()
                 "$playedSan is ${quality.label} ($diffText)$bestHint"

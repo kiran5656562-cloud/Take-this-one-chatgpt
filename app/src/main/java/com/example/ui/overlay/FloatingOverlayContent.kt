@@ -62,10 +62,10 @@ import com.example.ui.components.MoveHistoryStrip
 import com.example.ui.components.OpeningBadge
 import com.example.ui.components.TurnAndStatusBar
 import com.example.ui.theme.MonoFontFamily
-import com.example.ui.theme.RegaliaBackgroundBrush
-import com.example.ui.theme.RegaliaCard
-import com.example.ui.theme.RegaliaElevated
-import com.example.ui.theme.RegaliaPurpleBorder
+import com.example.ui.theme.VexronBackgroundBrush
+import com.example.ui.theme.VexronCard
+import com.example.ui.theme.VexronElevated
+import com.example.ui.theme.VexronPurpleBorder
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -148,7 +148,7 @@ private fun MinimizedFloatingPill(
 
     Surface(
         shape = CircleShape,
-        color = RegaliaCard.copy(alpha = 0.96f),
+        color = VexronCard.copy(alpha = 0.96f),
         shadowElevation = 10.dp,
         modifier = Modifier
             .border(1.5.dp, uiState.settings.boardTheme.accentColor, CircleShape)
@@ -196,7 +196,7 @@ private fun MinimizedFloatingPill(
                     .padding(end = 4.dp)
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.regalia_knight_logo_1797342601061),
+                    painter = painterResource(id = R.drawable.vexron_knight_logo_1797354868416),
                     contentDescription = stringResource(R.string.cd_restore_overlay),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
@@ -205,7 +205,7 @@ private fun MinimizedFloatingPill(
                 )
                 Column {
                     Text(
-                        text = activeAnalysis?.bestMoveSan ?: "REGALIA",
+                        text = activeAnalysis?.bestMoveSan ?: "Vexron",
                         fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
@@ -224,7 +224,7 @@ private fun MinimizedFloatingPill(
                 modifier = Modifier
                     .size(32.dp)
                     .clip(CircleShape)
-                    .background(RegaliaElevated)
+                    .background(VexronElevated)
                     .testTag("minimized_close_button")
             ) {
                 Icon(
@@ -276,8 +276,8 @@ private fun ExpandedFloatingPanel(
         modifier = Modifier
             .width(panelWidthDp.dp)
             .clip(RoundedCornerShape(18.dp))
-            .background(RegaliaBackgroundBrush)
-            .border(1.2.dp, RegaliaPurpleBorder, RoundedCornerShape(18.dp))
+            .background(VexronBackgroundBrush)
+            .border(1.2.dp, VexronPurpleBorder, RoundedCornerShape(18.dp))
             .testTag("expanded_floating_panel")
     ) {
         Column(
@@ -291,7 +291,7 @@ private fun ExpandedFloatingPanel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(RegaliaCard)
+                    .background(VexronCard)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -330,7 +330,7 @@ private fun ExpandedFloatingPanel(
                         modifier = Modifier.size(18.dp)
                     )
                     Image(
-                        painter = painterResource(id = R.drawable.regalia_knight_logo_1797342601061),
+                        painter = painterResource(id = R.drawable.vexron_knight_logo_1797354868416),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -338,7 +338,7 @@ private fun ExpandedFloatingPanel(
                             .clip(CircleShape)
                     )
                     Text(
-                        text = "REGALIA",
+                        text = "Vexron",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1
@@ -458,7 +458,7 @@ private fun ExpandedFloatingPanel(
                     listOf("S" to 0.62f, "M" to 0.78f, "L" to 0.92f).forEach { (label, fraction) ->
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = RegaliaElevated,
+                            color = VexronElevated,
                             modifier = Modifier
                                 .clickable { onSetPresetSize(fraction) }
                                 .testTag("overlay_size_$label")
@@ -479,7 +479,7 @@ private fun ExpandedFloatingPanel(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(RegaliaElevated)
+                            .background(VexronElevated)
                             .pointerInteropFilter { event ->
                                 when (event.actionMasked) {
                                     MotionEvent.ACTION_DOWN -> {

@@ -57,14 +57,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.service.FloatingChessService
 import com.example.ui.screens.BoardScreen
 import com.example.ui.screens.HomeScreen
-import com.example.ui.theme.RegaliaLavender
-import com.example.ui.theme.RegaliaPurpleBorder
-import com.example.ui.theme.RegaliaPurpleContainer
-import com.example.ui.theme.RegaliaPurplePrimary
-import com.example.ui.theme.RegaliaSurface
-import com.example.ui.theme.RegaliaTextPrimary
-import com.example.ui.theme.RegaliaTextSecondary
-import com.example.ui.theme.RegaliaTheme
+import com.example.ui.theme.VexronLavender
+import com.example.ui.theme.VexronPurpleBorder
+import com.example.ui.theme.VexronPurpleContainer
+import com.example.ui.theme.VexronCharcoal
+import com.example.ui.theme.VexronTextPrimary
+import com.example.ui.theme.VexronTextSecondary
+import com.example.ui.theme.VexronTheme
 
 private enum class MainTab(val label: String) {
     HOME("Assistant"),
@@ -179,20 +178,20 @@ fun ShadowChessRoot(
     val isExpandedScreen = LocalConfiguration.current.screenWidthDp >= 720
     val accent = uiState.settings.boardTheme.accentColor
 
-    RegaliaTheme(accentOverride = accent) {
+    VexronTheme(accentOverride = accent) {
         val navColors = NavigationBarItemDefaults.colors(
-            selectedIconColor = RegaliaLavender,
-            selectedTextColor = RegaliaTextPrimary,
-            indicatorColor = RegaliaPurpleContainer,
-            unselectedIconColor = RegaliaTextSecondary,
-            unselectedTextColor = RegaliaTextSecondary
+            selectedIconColor = VexronLavender,
+            selectedTextColor = VexronTextPrimary,
+            indicatorColor = VexronPurpleContainer,
+            unselectedIconColor = VexronTextSecondary,
+            unselectedTextColor = VexronTextSecondary
         )
         val railColors = NavigationRailItemDefaults.colors(
-            selectedIconColor = RegaliaLavender,
-            selectedTextColor = RegaliaTextPrimary,
-            indicatorColor = RegaliaPurpleContainer,
-            unselectedIconColor = RegaliaTextSecondary,
-            unselectedTextColor = RegaliaTextSecondary
+            selectedIconColor = VexronLavender,
+            selectedTextColor = VexronTextPrimary,
+            indicatorColor = VexronPurpleContainer,
+            unselectedIconColor = VexronTextSecondary,
+            unselectedTextColor = VexronTextSecondary
         )
 
         Scaffold(
@@ -201,8 +200,8 @@ fun ShadowChessRoot(
             bottomBar = {
                 if (!isExpandedScreen) {
                     androidx.compose.foundation.layout.Column {
-                        HorizontalDivider(thickness = 0.8.dp, color = RegaliaPurpleBorder)
-                        NavigationBar(containerColor = RegaliaSurface) {
+                        HorizontalDivider(thickness = 0.8.dp, color = VexronPurpleBorder)
+                        NavigationBar(containerColor = VexronCharcoal) {
                             MainTab.entries.forEach { tab ->
                                 val selected = selectedTab == tab
                                 NavigationBarItem(
@@ -233,7 +232,7 @@ fun ShadowChessRoot(
                     .padding(innerPadding)
             ) {
                 if (isExpandedScreen) {
-                    NavigationRail(containerColor = RegaliaSurface) {
+                    NavigationRail(containerColor = VexronCharcoal) {
                         MainTab.entries.forEach { tab ->
                             val selected = selectedTab == tab
                             NavigationRailItem(
@@ -257,7 +256,7 @@ fun ShadowChessRoot(
                 }
 
                 Box(modifier = Modifier.weight(1f)) {
-                    Crossfade(targetState = selectedTab, label = "regalia_tab_crossfade") { tab ->
+                    Crossfade(targetState = selectedTab, label = "vexron_tab_crossfade") { tab ->
                         when (tab) {
                             MainTab.HOME -> HomeScreen(
                                 uiState = uiState,

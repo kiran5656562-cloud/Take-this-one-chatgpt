@@ -101,7 +101,7 @@ private class InMemoryAutoGameStore : AutoGameStateStore {
 }
 
 private class RecordingEngineClient : ChessEngineClient {
-    private val _status = MutableStateFlow<EngineStatus>(EngineStatus.Ready("Stockfish 19 Lite WASM"))
+    private val _status = MutableStateFlow<EngineStatus>(EngineStatus.Ready("Vexron Tactical Engine"))
     override val status: StateFlow<EngineStatus> = _status.asStateFlow()
 
     private val _analysis = MutableStateFlow<EngineAnalysis?>(null)
@@ -177,7 +177,7 @@ private class RecordingEngineClient : ChessEngineClient {
         newGameCount++
         _analysis.value = null
     }
-    override fun retryInitialization() { _status.value = EngineStatus.Ready("Stockfish 19 Lite WASM") }
+    override fun retryInitialization() { _status.value = EngineStatus.Ready("Vexron Tactical Engine") }
     override fun release() {}
 }
 

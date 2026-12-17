@@ -24,9 +24,9 @@ enum class BoardThemeId(
     val bestMoveArrow: Color,
     val accentColor: Color
 ) {
-    REGALIA_ROYAL(
-        title = "Regalia Violet",
-        subtitle = "Soft ivory & muted royal plum",
+    VEXRON_VIOLET(
+        title = "Vexron Violet",
+        subtitle = "Crisp ivory & muted electric plum",
         lightSquare = Color(0xFFEBE6F5),
         darkSquare = Color(0xFF5D4B7E),
         selectedSquare = Color(0xFFA855F7),
@@ -85,7 +85,7 @@ enum class BlunderSensitivity(val label: String, val shortLabel: String, val thr
 data class AssistantSettings(
     val myColor: com.example.chess.PieceColor = com.example.chess.PieceColor.WHITE,
     val searchDepth: Int = 12,
-    val boardTheme: BoardThemeId = BoardThemeId.REGALIA_ROYAL,
+    val boardTheme: BoardThemeId = BoardThemeId.VEXRON_VIOLET,
     val showCoordinates: Boolean = true,
     val showBestMoveArrow: Boolean = true,
     val enableTop3Moves: Boolean = false,
@@ -122,9 +122,9 @@ class SettingsRepository(private val context: Context) : AssistantSettingsStore 
         val myColor = com.example.chess.PieceColor.entries.firstOrNull { it.name == colorName }
             ?: com.example.chess.PieceColor.WHITE
         val depth = (prefs[KEY_DEPTH] ?: 12).coerceIn(4, 20)
-        val themeName = prefs[KEY_THEME] ?: BoardThemeId.CLASSIC_EMERALD.name
+        val themeName = prefs[KEY_THEME] ?: BoardThemeId.VEXRON_VIOLET.name
         val theme = BoardThemeId.entries.firstOrNull { it.name == themeName }
-            ?: BoardThemeId.CLASSIC_EMERALD
+            ?: BoardThemeId.VEXRON_VIOLET
         val coords = prefs[KEY_COORDS] ?: true
         val arrow = prefs[KEY_ARROW] ?: true
         val sensitivityName = prefs[KEY_BLUNDER_SENSITIVITY] ?: BlunderSensitivity.STANDARD.name

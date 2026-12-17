@@ -17,9 +17,23 @@ android {
     minSdk = 26
     targetSdk = 36
     versionCode = 1
-    versionName = "1.0.0"
+    versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+  }
+
+  base {
+    archivesName.set("Vexron-v1.0")
+  }
+
+  androidComponents {
+    onVariants { variant ->
+      variant.outputs.forEach { output ->
+        (output as? com.android.build.api.variant.impl.VariantOutputImpl)
+          ?.outputFileName
+          ?.set("Vexron-v1.0.apk")
+      }
+    }
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -43,7 +57,8 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
