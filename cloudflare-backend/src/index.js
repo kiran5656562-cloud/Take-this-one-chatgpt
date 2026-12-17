@@ -94,7 +94,7 @@ async function submitPremiumProof(m,chat,user,env){
  }
  if(draft&&draft.plan===plan)await env.DB.prepare("DELETE FROM premium_drafts WHERE telegram_user_id=?").bind(user).run();
  await deliverProofToAdminBot(m,{id,telegram_user_id:user,plan,file_id:fileId,file_type:fileType,caption,transaction_id:transactionId||"Not provided"},env);
- await telegram(env,"sendMessage",{chat_id:chat,text:"✅ Your payment proof was forwarded to the admin for manual review. You will receive a message after it is approved or rejected. "+(transactionId?"":"You can send the transaction/reference ID in a follow-up message if it is not visible on the receipt."),reply_markup:backKeyboard});
+ await telegram(env,"sendMessage",{chat_id:chat,text:"✅ Your payment proof was forwarded to the admin for manual review. You will receive a message after it is approved or rejected. "+(transactionId?"":"If the transaction/reference ID is missing, resend the receipt with it in the caption."),reply_markup:backKeyboard});
 }
 async function reviewPremiumSubmission(id,approve,adminChat,adminUser,env,adminBot=false){
  if(adminUser!==String(env.ADMIN_TELEGRAM_ID||""))return;
