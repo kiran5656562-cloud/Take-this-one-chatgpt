@@ -4,6 +4,7 @@ This branch and Cloudflare resources are isolated from production.
 
 - Git branch: `staging/vexron-licensing`
 - Worker: `shadow-chess-license-staging`
+- Worker URL: `https://shadow-chess-license-staging.shadowchesskeys.workers.dev`
 - D1 database: `shadow-chess-keys-staging`
 - D1 ID: `a5acb272-aaf6-483c-8367-ff8b535af9c3`
 
@@ -15,14 +16,36 @@ This branch and Cloudflare resources are isolated from production.
 - Use mock payment sessions only; do not send or accept real payments.
 - Do not deploy production or change production webhooks from this branch.
 
-## Current status
+## Current setup
 
-The staging database has been created empty. The deployed production Worker and the GitHub source differ materially; source reconciliation is required before application changes are tested. No production resources have been modified.
+- A separate staging Worker was deployed from a read-only snapshot of the currently deployed production Worker source.
+- Three production Worker URL references in that snapshot were rewritten to the staging Worker URL.
+- A separate D1 database was created and its application table/index schema was cloned from production. No production customer rows, drafts, submissions, activation keys, claims, or events were copied.
+- Staging-only `WEBHOOK_SECRET` and `KEY_ENCRYPTION_SECRET` were generated directly in Cloudflare. Their values were not displayed or copied from production.
+- Worker Logs and Traces are enabled; query-string redaction is enabled.
+- No Telegram bot tokens, administrator ID, URL-shortener token, or payment recipient credentials are configured.
+- No Telegram webhook was registered or changed.
+
+## Important source reconciliation
+
+The GitHub `cloudflare-backend/src/index.js` differs materially from the currently deployed Worker source. The staging Worker currently runs the deployed-source snapshot, while the branch's source file remains unchanged pending a reviewed reconciliation. Do not use the existing repository migration `0001_initial.sql` against this staging database: it describes a different schema. The staging database already has the live application's table/index definitions without data.
 
 ## Local configuration
 
-Use `wrangler.staging.toml` for staging commands. Set staging-only secrets with `wrangler secret put <NAME> --config wrangler.staging.toml`. Never use production secret values. Payment recipient details must be externalized before payment-flow tests can be considered reliable.
+Use `wrangler.staging.toml` only after reconciling the staging source file. It points to the staging Worker and staging D1 database. Do not run the repository's current migrations against the staging database until a migration plan is reviewed.
 
-## Validation
+Required manual configuration before Telegram testing:
+1. Create dedicated customer and admin test bots with BotFather.
+2. Add their tokens to the staging Worker as `BOT_TOKEN` and `ADMIN_BOT_TOKEN`.
+3. Set `ADMIN_TELEGRAM_ID` to the intended test administrator's Telegram ID.
+4. Keep the generated staging-only `WEBHOOK_SECRET` and `KEY_ENCRYPTION_SECRET`; do not replace them with production values.
+5. Leave `SHRINKME_API_TOKEN` unset unless a separate test account is available. The production short-link account must not be used.
+6. Configure mock payment settings only after payment recipients are externalized from code.
 
-Run the existing backend tests and add isolated tests for order recovery, duplicate evidence, authorization, approval idempotency, key expiry, and revocation. Any live Telegram checks must use dedicated test bots.
+## Validation still required
+
+- Confirm the staging Worker health endpoint after test-bot configuration.
+- Register webhooks only for dedicated test bots, using the staging URL.
+- Run existing tests only after aligning them with the staging Worker source.
+- Add isolated tests for order recovery, duplicate evidence, authorization, approval idempotency, key expiry, and revocation.
+- Any live Telegram checks must use dedicated test bots and mock payment submissions.
