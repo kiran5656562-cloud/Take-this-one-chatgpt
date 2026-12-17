@@ -1,0 +1,9 @@
+name = "shadow-chess-license-staging"
+main = "src/index.js"
+compatibility_date = "2025-10-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "shadow-chess-keys-staging"
+database_id = "a5acb272-aaf6-483c-8367-ff8b535af9c3"
+migrations_dir = "migrations"
